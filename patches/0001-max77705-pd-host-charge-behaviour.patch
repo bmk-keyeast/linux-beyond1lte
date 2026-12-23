@@ -1,0 +1,258 @@
+From 122aca73df43a2af66bcd8ccf3d66d1db3a9d70d Mon Sep 17 00:00:00 2001
+From: bmk-keyeast <bmk-keyeast@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 12:10:50 +0900
+Subject: [PATCH] max77705: ask PD hubs for the host role; charge_behaviour
+
+A hub with PD pass-through is the PD source and starts as the USB host.
+Ask for a data role swap once a contract is up (pd_host, default on), so
+the phone sees the devices behind a hub that does not swap by itself; the
+typec class' data_role is writable for the same.
+
+charge_behaviour (auto / inhibit-charge) on the charger's CHG_EN: the
+phone keeps running from USB while the battery stops charging. The fuel
+gauge then reports Not charging.
+---
+ drivers/power/supply/max17042_battery.c |  9 ++++
+ drivers/power/supply/max77705_charger.c | 23 ++++++++
+ drivers/usb/typec/max77705-typec.c      | 71 +++++++++++++++++++++++++
+ 3 files changed, 103 insertions(+)
+
+diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
+index f14b0f4..eda77d8 100644
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -173,6 +173,15 @@ static int max17042_get_status(struct max17042_chip *chip, int *status)
+ 		return 0;
+ 	}
+ 
++	/* a charge limit: supplied, but told not to charge */
++	if (!power_supply_get_property_from_supplier(chip->battery,
++						     POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
++						     &val) &&
++	    val.intval == POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE) {
++		*status = POWER_SUPPLY_STATUS_NOT_CHARGING;
++		return 0;
++	}
++
+ 	/*
+ 	 * The MAX170xx has builtin end-of-charge detection and will update
+ 	 * FullCAP to match RepCap when it detects end of charging.
+diff --git a/drivers/power/supply/max77705_charger.c b/drivers/power/supply/max77705_charger.c
+index 990f9c8..d64e8d8 100644
+--- a/drivers/power/supply/max77705_charger.c
++++ b/drivers/power/supply/max77705_charger.c
+@@ -40,6 +40,7 @@ static enum power_supply_property max77705_charger_props[] = {
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
+ 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
++	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
+ };
+ 
+ /*
+@@ -607,8 +608,17 @@ static int max77705_chg_get_property(struct power_supply *psy,
+ {
+ 	struct max77705_charger_data *chg = power_supply_get_drvdata(psy);
+ 	struct regmap *regmap = chg->regmap;
++	unsigned int chg_en;
++	int ret;
+ 
+ 	switch (psp) {
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		ret = regmap_field_read(chg->rfield[MAX77705_CHG_EN], &chg_en);
++		if (ret)
++			return ret;
++		val->intval = chg_en ? POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO :
++				       POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE;
++		break;
+ 	case POWER_SUPPLY_PROP_ONLINE:
+ 		return max77705_get_online(regmap, &val->intval);
+ 	case POWER_SUPPLY_PROP_PRESENT:
+@@ -656,6 +666,16 @@ static int max77705_set_property(struct power_supply *psy,
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+ 		err = max77705_set_input_current(chg, val->intval);
+ 		break;
++	/* only CHG_EN: the buck keeps running the phone from its input */
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
++		if (val->intval != POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO &&
++		    val->intval != POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE)
++			return -EINVAL;
++		err = regmap_field_write(chg->rfield[MAX77705_CHG_EN],
++					 val->intval == POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO);
++		if (!err)
++			power_supply_changed(psy);
++		break;
+ 	default:
+ 		err = -EINVAL;
+ 	}
+@@ -669,6 +689,7 @@ static int max77705_property_is_writeable(struct power_supply *psy,
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
++	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+ 		return true;
+ 	default:
+ 		return false;
+@@ -681,6 +702,8 @@ static const struct power_supply_desc max77705_charger_psy_desc = {
+ 	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN) |
+ 		     BIT(POWER_SUPPLY_USB_TYPE_C) |
+ 		     BIT(POWER_SUPPLY_USB_TYPE_PD),
++	.charge_behaviours = BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
++			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE),
+ 	.properties = max77705_charger_props,
+ 	.property_is_writeable = max77705_property_is_writeable,
+ 	.num_properties = ARRAY_SIZE(max77705_charger_props),
+diff --git a/drivers/usb/typec/max77705-typec.c b/drivers/usb/typec/max77705-typec.c
+index 32074c3..9263b84 100644
+--- a/drivers/usb/typec/max77705-typec.c
++++ b/drivers/usb/typec/max77705-typec.c
+@@ -132,6 +132,8 @@ enum max77705_ccistat {
+ #define MAX77705_OP_FW_AUTOIBUS		0x57
+ #define MAX77705_OP_CTRL1_W		0x06
+ #define MAX77705_OP_SET_ALTMODE		0x55
++#define MAX77705_OP_ROLE_SWAP		0x37	/* stock max77705_send_role_swap_message() */
++#define MAX77705_ROLE_SWAP_DR		0x01	/* the data role only, never the power role */
+ 
+ /* MUIC CTRL1: COMN1SW and COMP2SW both 1, D+/D- routed to the USB PHY */
+ #define MAX77705_MUIC_COM_USB		0x09
+@@ -214,6 +216,7 @@ struct max77705_usbc {
+ 	struct delayed_work pd_retry_work;
+ 	struct delayed_work vbus_work;
+ 	struct delayed_work recover_work;
++	struct delayed_work dr_swap_work;
+ 
+ 	/* serializes the mailbox and all port state below */
+ 	struct mutex lock;
+@@ -253,6 +256,8 @@ struct max77705_usbc {
+ 
+ 	/* sink PD state, reset on detach */
+ 	bool pd_contract;
++	enum typec_data_role data_role;
++	unsigned int dr_swap_tries;
+ 	u32 src_pdos[MAX77705_MAX_PDO];
+ 	unsigned int nr_src_pdos;
+ 	unsigned int sel_pos;
+@@ -308,6 +313,8 @@ static bool max77705_usbc_cmd_allowed(struct max77705_usbc *u, u8 op,
+ 		return len == 1 && data[0] == MAX77705_MUIC_COM_USB;
+ 	case MAX77705_OP_SET_ALTMODE:
+ 		return len == 1 && data[0] == MAX77705_ALTMODE_SRC_VDM;
++	case MAX77705_OP_ROLE_SWAP:
++		return len == 1 && data[0] == MAX77705_ROLE_SWAP_DR;
+ 	case MAX77705_OP_SET_SNKCAP:
+ 		if (len < 1)
+ 			return false;
+@@ -593,6 +600,58 @@ static void max77705_usbc_set_data_role(struct max77705_usbc *u,
+ 	usb_role_switch_set_role(u->role_sw, role == TYPEC_HOST ?
+ 				 USB_ROLE_HOST : USB_ROLE_DEVICE);
+ 	typec_set_data_role(u->port, role);
++	u->data_role = role;
++}
++
++/*
++ * A hub with PD pass-through feeds the phone, so it is the PD source, and a
++ * source starts as the USB host (DFP). Some hubs then swap the data role
++ * themselves, others wait for the phone to ask; until somebody does, the
++ * phone charges and sees nothing behind the hub. So ask, once a contract is
++ * up. The CCIC firmware runs the swap and reports it as PD_DATAROLE.
++ */
++static bool pd_host = true;
++module_param(pd_host, bool, 0644);
++MODULE_PARM_DESC(pd_host, "Ask a PD source for the USB host role (powered hubs)");
++
++#define MAX77705_DR_SWAP_TRIES	5
++
++static int max77705_usbc_dr_set(struct typec_port *port, enum typec_data_role role)
++{
++	struct max77705_usbc *u = typec_get_drvdata(port);
++
++	guard(mutex)(&u->lock);
++	if (role == u->data_role)
++		return 0;
++	if (!u->pd_contract)
++		return -EOPNOTSUPP;
++	return max77705_usbc_cmd_byte(u, MAX77705_OP_ROLE_SWAP, MAX77705_ROLE_SWAP_DR);
++}
++
++static const struct typec_operations max77705_usbc_typec_ops = {
++	.dr_set = max77705_usbc_dr_set,
++};
++
++static void max77705_usbc_dr_swap_work(struct work_struct *work)
++{
++	struct max77705_usbc *u = container_of(to_delayed_work(work),
++					       struct max77705_usbc, dr_swap_work);
++
++	guard(mutex)(&u->lock);
++	if (!pd_host || u->suspended || u->halted || !u->pd_contract ||
++	    u->ccstat != MAX77705_CC_SINK || u->data_role != TYPEC_DEVICE)
++		return;
++	if (u->dr_swap_tries >= MAX77705_DR_SWAP_TRIES) {
++		dev_info(u->dev, "PD source kept the USB host role\n");
++		return;
++	}
++	u->dr_swap_tries++;
++	dev_info(u->dev, "asking the PD source for the USB host role (%u)\n",
++		 u->dr_swap_tries);
++	if (max77705_usbc_cmd_byte(u, MAX77705_OP_ROLE_SWAP, MAX77705_ROLE_SWAP_DR))
++		dev_warn(u->dev, "DR_Swap request failed\n");
++	/* the firmware drops a request while it is busy: look again */
++	queue_delayed_work(u->wq, &u->dr_swap_work, msecs_to_jiffies(3000));
+ }
+ 
+ static void max77705_usbc_register_partner(struct max77705_usbc *u,
+@@ -698,6 +757,9 @@ static void max77705_usbc_detach(struct max77705_usbc *u)
+ 
+ 	usb_role_switch_set_role(u->role_sw, USB_ROLE_NONE);
+ 	typec_set_data_role(u->port, TYPEC_DEVICE);
++	u->data_role = TYPEC_DEVICE;
++	u->dr_swap_tries = 0;
++	cancel_delayed_work(&u->dr_swap_work);
+ 	typec_set_pwr_role(u->port, TYPEC_SINK);
+ 	typec_set_vconn_role(u->port, TYPEC_SINK);
+ 	typec_set_pwr_opmode(u->port, TYPEC_PWR_MODE_USB);
+@@ -970,6 +1032,10 @@ static void max77705_usbc_pd_ready(struct max77705_usbc *u)
+ 		u->pd_contract = true;
+ 		typec_set_pwr_opmode(u->port, TYPEC_PWR_MODE_PD);
+ 		max77705_usbc_register_partner(u, TYPEC_ACCESSORY_NONE);
++		/* a hub that swaps by itself does so before this runs */
++		if (pd_host && !u->dr_swap_tries)
++			queue_delayed_work(u->wq, &u->dr_swap_work,
++					   msecs_to_jiffies(1500));
+ 	}
+ 
+ 	if (pdo_type(pdo) == PDO_TYPE_FIXED) {
+@@ -1510,6 +1576,7 @@ static void max77705_usbc_teardown(void *data)
+ 	cancel_delayed_work_sync(&u->pd_retry_work);
+ 	cancel_delayed_work_sync(&u->vbus_work);
+ 	cancel_delayed_work_sync(&u->recover_work);
++	cancel_delayed_work_sync(&u->dr_swap_work);
+ 
+ 	mutex_lock(&u->lock);
+ 	if (u->ccstat != MAX77705_CC_NONE)
+@@ -1549,6 +1616,8 @@ static int max77705_usbc_probe(struct i2c_client *client)
+ 	INIT_DELAYED_WORK(&u->pd_retry_work, max77705_usbc_pd_retry_work);
+ 	INIT_DELAYED_WORK(&u->vbus_work, max77705_usbc_vbus_work);
+ 	INIT_DELAYED_WORK(&u->recover_work, max77705_usbc_recover_work);
++	INIT_DELAYED_WORK(&u->dr_swap_work, max77705_usbc_dr_swap_work);
++	u->data_role = TYPEC_DEVICE;
+ 	INIT_KFIFO(u->ev_fifo);
+ 
+ 	u->regmap = devm_regmap_init_i2c(client, &max77705_usbc_regmap_config);
+@@ -1639,6 +1708,7 @@ static int max77705_usbc_probe(struct i2c_client *client)
+ 	cap.revision = USB_TYPEC_REV_1_2;
+ 	cap.pd_revision = 0x300;
+ 	cap.driver_data = u;
++	cap.ops = &max77705_usbc_typec_ops;
+ 
+ 	u->port = typec_register_port(dev, &cap);
+ 	if (IS_ERR(u->port)) {
+@@ -1696,6 +1766,7 @@ static int max77705_usbc_suspend(struct device *dev)
+ 	cancel_delayed_work_sync(&u->pd_retry_work);
+ 	cancel_delayed_work_sync(&u->vbus_work);
+ 	cancel_delayed_work_sync(&u->recover_work);
++	cancel_delayed_work_sync(&u->dr_swap_work);
+ 
+ 	return 0;
+ }
+-- 
+2.56.1.windows.1
+

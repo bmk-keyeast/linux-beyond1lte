@@ -1,0 +1,51 @@
+# Galaxy S10+ (beyond2lte)용 Ubuntu 24.04, 메인라인 커널
+
+대상: SM-G975N(한국, Exynos 9820). 용도: 항상 전원에 꽂아 두는 USB KVM / NAS.
+
+| 구성 | 출처 |
+|---|---|
+| 커널 7.3.8 | [omnipha/linux-samsung-s10-exynos9820](https://github.com/omnipha/linux-samsung-s10-exynos9820): S10+ 실기(8GB, 12GB)에서 개발 + `patches/` + NAS·KVM용 드라이버 |
+| U-Boot | [chiffathefox/u-boot](https://github.com/chiffathefox/u-boot) + `uboot/exynos-mobile.env` |
+| Ubuntu 24.04 | `build-rootfs.sh` (debootstrap): `desktop`(GNOME) 또는 `server` |
+
+버전은 `versions`에 고정돼 있습니다. 이 브랜치에 푸시하면 GitHub Actions가 빌드하고, 검사를 통과한 파일만 릴리스에 올립니다.
+
+## 상태
+
+**이 저장소의 이미지는 실제 폰에서 부팅해 본 적이 없습니다.** 아래 "실기 확인"은 omnipha가 자신의 S10+(SM-G975F)에서 같은 커널로 확인했다고 적은 것입니다.
+
+| 기능 | 상태 |
+|---|---|
+| 화면, 밝기, 터치 / GPU 가속(panfrost) / Wi-Fi / PD 9V 충전 / USB 2 호스트 | 실기 확인 |
+| 영상 코덱(MFC) | 실기 확인 |
+| 블루투스, 스피커, 마이크 | 일부만 확인 |
+| USB 3(SuperSpeed), USB 허브, PD 허브에서 호스트 전환 | 미확인 |
+| 충전 상한(75~80%) | 이 저장소에서 추가, 미확인 |
+| DisplayPort 출력 | **없음** |
+| 센서 | 삼성 데몬이 필요해서 넣지 않음 |
+| 절전(suspend), KVM 가상화, LTE | 없음 |
+
+## 설치
+
+**폰의 데이터가 모두 지워지고 Knox가 영구히 꺼집니다**(삼성페이, 보안 폴더 사용 불가).
+
+1. 순정 펌웨어 4종(BL, AP, CP, CSC)을 PC에 받아 둡니다. 되돌릴 때 필요합니다.
+2. 부트로더 언락: 설정 → 휴대전화 정보 → 소프트웨어 정보 → 빌드번호 7번 → 개발자 옵션 → **OEM 잠금 해제**. 전원을 끄고 볼륨 아래 + 빅스비를 누른 채 PC에 USB를 연결하고, 볼륨 위를 길게 눌러 해제합니다. 폰이 초기화됩니다.
+3. 안드로이드를 한 번 켜서 Wi-Fi에 연결하고, OEM 잠금 해제가 켜진 채 회색인지 확인합니다.
+4. 릴리스에서 `s10plus-uboot.tar.md5`와 `s10plus-ubuntu-desktop.tar.md5.xz`(또는 `server`)를 받고, `.xz`는 7-Zip으로 풉니다.
+5. 다운로드 모드 → Odin → 옵션에서 **Auto Reboot 끄기**, Re-Partition은 꺼진 그대로 → AP에 `s10plus-ubuntu-*.tar.md5` → Start.
+6. 다운로드 모드로 다시 들어가 AP에 `s10plus-uboot.tar.md5` → Start.
+7. 볼륨 아래 + 전원을 길게 눌러 재시작합니다. 첫 부팅에서 vendor 파티션의 Wi-Fi·블루투스 펌웨어를 복사하고 한 번 더 재시작합니다.
+
+로그인은 `ubuntu` / `ubuntu`이고 처음에 비밀번호를 바꾸게 합니다. 루트 파일 시스템은 첫 부팅에서 남은 용량 전체로 늘어납니다.
+
+## 문제가 생기면
+
+- **U-Boot 메뉴**: 켜질 때 볼륨 아래. `Ubuntu, verbose`는 커널 메시지를 화면에 보이고, `Last kernel log`는 직전 커널의 로그(ramoops)를 보여 줍니다.
+- **PC의 USB 포트에 연결**: 시리얼 포트(CDC-ACM)가 생기고 로그인할 수 있습니다.
+- **부팅된 뒤**: `journalctl -b -1`, 커널 패닉은 `/var/lib/systemd/pstore`.
+- 순정 리커버리와 TWRP로는 ramoops를 읽을 수 없습니다. 삼성 커널이 시작할 때 그 메모리를 지웁니다.
+- 커널 인자 바꾸기: `/boot/s10/bootargs.env`에 `s10_args=...` 한 줄.
+- 충전 상한: `/etc/s10/charge-limit.conf`.
+
+**순정 복구**: 다운로드 모드에서 Odin으로 BL, AP, CP, CSC를 모두 플래시합니다. 다운로드 모드는 U-Boot와 무관하게 볼륨 키로 들어갑니다.

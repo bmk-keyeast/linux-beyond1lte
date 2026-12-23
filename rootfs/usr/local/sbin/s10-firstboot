@@ -1,0 +1,31 @@
+#!/bin/sh
+# Firmware the public image cannot carry, copied read-only from this phone's own vendor partition
+# (flashing boot and userdata leaves it alone): Wi-Fi, Bluetooth, video codec. Drivers that probed
+# without it need a fresh start, so a boot that copied anything reboots once. Later boots do nothing.
+set -u
+FW=${FW:-/usr/lib/firmware}
+copied=0
+log() { echo "s10-firstboot: $*"; }
+mkdir -p "$FW/brcm"
+[ -e "$FW/brcm/brcmfmac4375b1-pcie.bin" ] && [ -e "$FW/mfc_fw.bin" ] && exit 0
+
+VP=/dev/disk/by-partlabel/vendor
+for i in $(seq "${TRIES:-60}"); do [ -b $VP ] && break; sleep 0.5; done	# udev may not be there yet
+V=$(mktemp -d)
+mount -t ext4 -o ro,noload $VP "$V" || { log "cannot mount the vendor partition: no Wi-Fi or Bluetooth"; exit 1; }
+cpf() {	# cpf SRC DST
+	[ -s "$FW/$2" ] && return 0
+	[ -s "$V/firmware/$1" ] || { log "vendor has no $1"; return 1; }
+	cp "$V/firmware/$1" "$FW/$2.part" && mv "$FW/$2.part" "$FW/$2" && copied=1 && log "$2"
+}
+cpf bcmdhd_sta.bin_b1 brcm/brcmfmac4375b1-pcie.bin
+cpf bcmdhd_clm.blob brcm/brcmfmac4375b1-pcie.clm_blob
+cpf mfc_fw.bin mfc_fw.bin
+# The Wi-Fi module is Semco's or Murata's: keep both sets, use Semco's unless told otherwise
+for f in $(cd "$V/firmware" && ls bcm4375B1*.hcd nvram.txt*_b1 2>/dev/null); do cpf "$f" "brcm/$f"; done
+umount "$V"; rmdir "$V"
+link() { [ -e "$FW/brcm/$2" ] || { [ -s "$FW/brcm/$1" ] && ln -s "$1" "$FW/brcm/$2"; }; }
+link nvram.txt_CS01_semco_b1 brcmfmac4375b1-pcie.txt || link nvram.txt_1rh_es43_b1 brcmfmac4375b1-pcie.txt
+link bcm4375B1_semco.hcd BCM4362A2.hcd || link bcm4375B1_murata.hcd BCM4362A2.hcd
+if [ $copied = 1 ]; then log "rebooting once"; sync; [ -n "${NOREBOOT:-}" ] || systemctl --no-block reboot; fi
+exit 0

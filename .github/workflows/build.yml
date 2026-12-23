@@ -1,0 +1,106 @@
+# Kernel, U-Boot and Ubuntu for the Galaxy S10+. The files are opened and checked before they
+# are released: nothing reaches a release when a check fails.
+name: s10plus
+on:
+  push:
+    branches: [s10plus]
+    paths-ignore: ['*.md']
+permissions:
+  contents: read
+concurrency: { group: s10plus, cancel-in-progress: true }
+env:
+  TAG: s10plus-v1
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends clang-17 lld-17 llvm-17 make bc bison flex libssl-dev libelf-dev \
+            cpio rsync zstd kmod python3 xz-utils >/dev/null
+      - run: sh build-kernel.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: kernel, path: out/kernel.tar.zst, compression-level: 0 }
+
+  uboot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends build-essential bc bison flex libssl-dev libgnutls28-dev uuid-dev \
+            swig python3-dev python3-setuptools python3-pyelftools device-tree-compiler efitools >/dev/null
+      - run: sh build-uboot.sh
+      - name: The phone's environment, and the same U-Boot as a host program for the check
+        run: |
+          cd out/u-boot
+          make -s O=.output u-boot-initial-env && cp .output/u-boot-initial-env ../
+          make -s O=.sandbox sandbox_defconfig
+          make -s O=.sandbox -j"$(nproc)" NO_SDL=1 u-boot
+          cp .sandbox/u-boot ../u-boot-sandbox
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uboot
+          path: |
+            out/s10plus-uboot.tar.md5
+            out/u-boot-initial-env
+            out/u-boot-sandbox
+
+  rootfs:
+    needs: kernel
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { de: [desktop, server] } }
+    env: { DE: "${{ matrix.de }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: kernel }
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends debootstrap android-sdk-libsparse-utils e2fsprogs xz-utils zstd \
+            systemd-container kmod >/dev/null
+      - run: sudo -E sh build-rootfs.sh kernel.tar.zst
+      - run: |
+          cd out && sudo chown "$(id -u)" s10plus-ubuntu-$DE.tar.md5 && xz -T0 -6 s10plus-ubuntu-$DE.tar.md5
+          sudo rm -rf rootfs userdata.img
+      - name: Check the finished file from the inside
+        run: sudo bash verify-image.sh out/s10plus-ubuntu-$DE.tar.md5.xz $DE
+      - uses: actions/upload-artifact@v4
+        with: { name: "rootfs-${{ matrix.de }}", path: "out/*.tar.md5.xz", compression-level: 0 }
+
+  boot:
+    needs: [uboot, rootfs]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { de: [desktop, server] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: uboot }
+      - uses: actions/download-artifact@v4
+        with: { name: "rootfs-${{ matrix.de }}" }
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends android-sdk-libsparse-utils device-tree-compiler gdisk xz-utils >/dev/null
+      - run: sudo bash verify-boot.sh s10plus-uboot.tar.md5 s10plus-ubuntu-${{ matrix.de }}.tar.md5.xz u-boot-initial-env u-boot-sandbox
+
+  release:
+    needs: boot
+    runs-on: ubuntu-24.04-arm
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dl, merge-multiple: true }
+      - run: |
+          cd dl && rm -f u-boot-initial-env u-boot-sandbox
+          sha256sum * > SHA256SUMS
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Galaxy S10+ Ubuntu 24.04 ($TAG)" -F ../RELEASE.md
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber *

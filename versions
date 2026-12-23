@@ -1,0 +1,5 @@
+# upstream sources, pinned
+KERNEL_REPO=https://github.com/omnipha/linux-samsung-s10-exynos9820.git
+KERNEL_REV=bc3534d15a9bcc14dc92f14a38ff690392669df4
+UBOOT_REPO=https://github.com/chiffathefox/u-boot.git
+UBOOT_REV=dec4927b4ad5b789b0854050096fc80250627de7
