@@ -17,11 +17,13 @@ dumpe2fs -h "$W/raw" 2>/dev/null | grep -E '^(Filesystem volume name|Filesystem 
 mkdir "$M"; mount -o loop,ro,noload "$W/raw" "$M" || exit 1
 
 ok "kernel Image"            "[ -s $M/boot/s10/Image ]"
-K=$(ls "$M/lib/modules"); echo "      modules: $K"
+K=$(ls "$M/lib/modules" | grep -v -- -prev); echo "      modules: $K"
+ok "previous kernel" "[ -s $M/boot/s10/Image.prev ] && [ -s $M/boot/s10/prev.dtb ] && modinfo -b $M -k $K-prev brcmfmac"
 ok "/lib is still a link"    "[ -L $M/lib ]"
 ok "modules.dep"             "[ -s $M/lib/modules/$K/modules.dep ]"
 ok "S10+ device tree" "grep -aq SM-G975 $M/boot/s10/exynos9820-beyond2lte.dtb"
-for m in panfrost brcmfmac hci_uart r8152 ax88179_178a ch341 cp210x ftdi_sio uvcvideo s5p-mfc nfsd; do
+ok "DisplayPort and USB 3 in the device tree" "grep -aq samsung,exynos9820-dp $M/boot/s10/exynos9820-beyond2lte.dtb && grep -aq snps,elastic-buf-mode-quirk $M/boot/s10/exynos9820-beyond2lte.dtb"
+for m in panfrost brcmfmac hci_uart r8152 ax88179_178a ch341 cp210x ftdi_sio uvcvideo s5p-mfc nfsd bcm4775-shub br_netfilter; do
 	ok "module $m" "modinfo -b $M -k $K $m"
 done
 for s in "$M"/usr/local/sbin/s10-*; do ok "executable $(basename $s)" "[ -x $s ]"; done

@@ -1,0 +1,143 @@
+arm64: dts: beyond2lte: USB 3 link settings, DisplayPort, sensor hub
+
+Taken from pulpoff/linux-beyond0lte afb7f3a2ae (GPL-2.0), adapted to the S10+ tree.
+---
+diff --git a/arch/arm64/boot/dts/exynos/exynos9820-beyond2lte.dts b/arch/arm64/boot/dts/exynos/exynos9820-beyond2lte.dts
+index 312eb39..303c7d6 100644
+--- a/arch/arm64/boot/dts/exynos/exynos9820-beyond2lte.dts
++++ b/arch/arm64/boot/dts/exynos/exynos9820-beyond2lte.dts
+@@ -272,8 +272,24 @@
+ 	vqmmc-supply = <&ldo2m>;
+ };
+ 
++/* DP pins: identical in every retail beyond2lte_kor_*.dts from rev 20 on */
++&displayport {
++	pinctrl-names = "default";
++	pinctrl-0 = <&dp_aux_en &dp_sbu_sel>;
++	aux-en-gpios = <&gpg1 6 GPIO_ACTIVE_LOW>;
++	sbu-sel-gpios = <&gpg4 0 GPIO_ACTIVE_HIGH>;
++	port-gpios = <&gpg0 4 GPIO_ACTIVE_HIGH>;
++	status = "okay";
++};
++
+ &usbdrd_phy {
++	dvdd-supply = <&ldo10m>;
++	vdd18-supply = <&ldo11m>;
++	vdd30-supply = <&ldo12m>;
+ 	orientation-switch;
++	samsung,phy-port-gpios = <&gpg0 4 GPIO_ACTIVE_HIGH>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&usb_phy_port>;
+ 
+ 	port {
+ 		usbdrd_phy_orien_sw: endpoint {
+@@ -288,9 +304,14 @@
+ 	role-switch-default-mode = "peripheral";
+ 	phys = <&usbdrd_phy 0>, <&usbdrd_phy 1>;
+ 	phy-names = "usb2-phy", "usb3-phy";
+-	maximum-speed = "super-speed-plus";
++	/* stock forces Gen 1 on this DWC_usb31 */
++	maximum-speed = "super-speed";
+ 	snps,dis_u3_susphy_quirk;
+ 	snps,dis_rxdet_inp3_quirk;
++	/* stock GUSB3PIPECTL bits; the PCS elastic buffer runs nominal empty */
++	snps,elastic-buf-mode-quirk;
++	snps,ux-exit-in-px-quirk;
++	snps,u1u2-exitfail-quirk;
+ };
+ 
+ &max77705_muic {
+@@ -485,6 +506,27 @@
+ 		samsung,pin-pud-pdn = <EXYNOS_PIN_PULL_NONE>;
+ 	};
+ 
++	/* DP AUX: the SBU switch's enable (active low) and its polarity select */
++	dp_aux_en: dp-aux-en-pins {
++		samsung,pins = "gpg1-6";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++	};
++
++	dp_sbu_sel: dp-sbu-sel-pins {
++		samsung,pins = "gpg4-0";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++	};
++
++	/* USB/DP PHY lane pair select input, as downstream's phy-port */
++	usb_phy_port: usb-phy-port-pins {
++		samsung,pins = "gpg0-4";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
++		samsung,pin-drv = <0>;
++	};
++
+ 	wlan_en: wlan-en-pins {
+ 		samsung,pins = "gpg0-5";
+ 		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+@@ -1843,25 +1885,20 @@
+ 	status = "okay";
+ 
+ 	sensorhub: sensorhub@0 {
+-		compatible = "brcm,bcm47752", "ssp,BCM4773";
++		compatible = "brcm,bcm4775-shub";
+ 		reg = <0>;
+ 		spi-max-frequency = <25000000>;
+ 		spi-cpol;
+ 		spi-cpha;
+ 
+-		vdd-mcu-supply = <&ldo21m>;
++		vdd-supply = <&ldo21m>;
+ 
+ 		/* Stock overlay-09 / exynos9820-sensorhub.dtsi control pins */
+ 		host-req-gpios = <&gpa1 7 GPIO_ACTIVE_HIGH>;
+ 		mcu-req-gpios = <&gpg4 1 GPIO_ACTIVE_HIGH>;
+ 		mcu-resp-gpios = <&gpg4 2 GPIO_ACTIVE_HIGH>;
+-		batch-wake-gpios = <&gpa0 5 GPIO_ACTIVE_HIGH>;
+-		shub-int-gpios = <&gpa4 0 GPIO_ACTIVE_HIGH>;
+-		gps-pwr-en-gpios = <&gpg0 2 GPIO_ACTIVE_HIGH>;
+-
+-		interrupts-extended = <&gpa1 7 IRQ_TYPE_LEVEL_HIGH>,
+-				      <&gpa4 0 IRQ_TYPE_EDGE_FALLING>;
+-		interrupt-names = "host-req", "shub-int";
++		ap-sleep-gpios = <&gpa0 5 GPIO_ACTIVE_HIGH>;
++		pwr-en-gpios = <&gpg0 2 GPIO_ACTIVE_HIGH>;
+ 
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&ssp_host_req_pins>, <&ssp_mcu_req_pins>,
+diff --git a/arch/arm64/boot/dts/exynos/exynos9820.dtsi b/arch/arm64/boot/dts/exynos/exynos9820.dtsi
+index f136372..de3cb98 100644
+--- a/arch/arm64/boot/dts/exynos/exynos9820.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos9820.dtsi
+@@ -1305,6 +1305,18 @@
+ 			status = "disabled";
+ 		};
+ 
++		/* DisplayPort link controller, on the USB/DP combo PHY (phy index 2) */
++		displayport: displayport@130b0000 {
++			compatible = "samsung,exynos9820-dp";
++			reg = <0x130b0000 0x10000>;
++			interrupts = <GIC_SPI 248 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&cmu_top CLK_GOUT_CMU_FSYS0_DPGTC>;
++			clock-names = "gtc";
++			phys = <&usbdrd_phy 2>;
++			phy-names = "dp";
++			status = "disabled";
++		};
++
+ 		usbdrd: usb@10c00000 {
+ 			compatible = "samsung,exynos850-dwusb3";
+ 			ranges = <0x0 0x10c00000 0x10000>;
+@@ -2058,8 +2070,10 @@
+ 			      <0x191C1000 0x1000>;
+ 			reg-names = "decon", "dma", "dsim", "dpp", "mcd";
+ 			interrupts = <GIC_SPI 184 IRQ_TYPE_LEVEL_HIGH>,
+-				     <GIC_SPI 183 IRQ_TYPE_LEVEL_HIGH>;
+-			interrupt-names = "frame-done", "frame-start";
++				     <GIC_SPI 183 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 195 IRQ_TYPE_LEVEL_HIGH>;
++			interrupt-names = "frame-done", "frame-start",
++					  "decon2-frame-start";
+ 			iommus = <&sysmmu_dpu0>;
+ 			status = "disabled";
+ 		};

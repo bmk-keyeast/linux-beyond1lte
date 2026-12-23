@@ -1,11 +1,11 @@
 #!/bin/sh
 # Ubuntu 24.04 (arm64) for the Galaxy S10+, as an Odin file (AP -> userdata). Root, arm64 host.
-#   sudo DE=desktop sh build-rootfs.sh kernel.tar.zst      DE: desktop (GNOME) or server
+#   sudo DE=desktop sh build-rootfs.sh kernel.tar.zst prev.tar.zst      DE: desktop (GNOME) or server
 # The image is a bare ext4 file system: U-Boot reads the kernel from it, the kernel mounts it by
 # PARTUUID without an initramfs, systemd grows it to the whole partition on the first boot.
 set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-KTAR=$(realpath "$1")
+KTAR=$(realpath "$1"); PTAR=$(realpath "$2")
 TOP=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$TOP/out}
 DE=${DE:-desktop}
@@ -60,7 +60,7 @@ desktop)
 		fonts-noto-cjk fonts-noto-color-emoji ibus ibus-hangul language-pack-ko \
 		mesa-utils libgl1-mesa-dri mesa-vulkan-drivers dconf-cli xdg-user-dirs \
 		network-manager-gnome gnome-keyring \
-		pipewire-audio wireplumber vulkan-tools
+		pipewire-audio wireplumber vulkan-tools iio-sensor-proxy
 	;;
 esac
 apt-get clean
@@ -107,8 +107,8 @@ chmod 600 "$R/etc/netplan/01-s10.yaml"
 echo 'LABEL=s10root / ext4 defaults,noatime,x-systemd.growfs 0 1' > "$R/etc/fstab"
 
 # kernel, modules, sound and Wi-Fi settings (the tarball has lib/, the rootfs a /lib link: keep it)
-tar -C "$R" --keep-directory-symlink --no-same-owner --zstd -xf "$KTAR"
-chroot "$R" depmod -a "$(ls "$R/lib/modules")"
+for t in "$KTAR" "$PTAR"; do tar -C "$R" --keep-directory-symlink --no-same-owner --zstd -xf "$t"; done
+for k in $(ls "$R/lib/modules"); do chroot "$R" depmod -a "$k"; done
 cp -a "$TOP/rootfs/." "$R/"; chown -R 0:0 "$R/etc" "$R/usr/local"
 chmod 755 "$R"/usr/local/sbin/*
 chroot "$R" systemctl enable s10-firstboot.service s10-bt-addr.service bluetooth.service \

@@ -1,13 +1,15 @@
 #!/bin/sh
-# Firmware the public image cannot carry, copied read-only from this phone's own vendor partition
-# (flashing boot and userdata leaves it alone): Wi-Fi, Bluetooth, video codec. Drivers that probed
+# Firmware the public image cannot carry, copied read-only from this phone's own partitions
+# (flashing boot and userdata leaves them alone): Wi-Fi, Bluetooth and video codec from vendor, the
+# sensor hub's RAM patch from the stock recovery's kernel. Drivers that probed
 # without it need a fresh start, so a boot that copied anything reboots once. Later boots do nothing.
 set -u
 FW=${FW:-/usr/lib/firmware}
 copied=0
 log() { echo "s10-firstboot: $*"; }
 mkdir -p "$FW/brcm"
-[ -e "$FW/brcm/brcmfmac4375b1-pcie.bin" ] && [ -e "$FW/mfc_fw.bin" ] && exit 0
+SP=$FW/brcm/bcm4775-shub.patch
+[ -e "$FW/brcm/brcmfmac4375b1-pcie.bin" ] && [ -e "$FW/mfc_fw.bin" ] && [ -e "$SP" ] && exit 0
 
 VP=/dev/disk/by-partlabel/vendor
 for i in $(seq "${TRIES:-60}"); do [ -b $VP ] && break; sleep 0.5; done	# udev may not be there yet
@@ -27,5 +29,21 @@ umount "$V"; rmdir "$V"
 link() { [ -e "$FW/brcm/$2" ] || { [ -s "$FW/brcm/$1" ] && ln -s "$1" "$FW/brcm/$2"; }; }
 link nvram.txt_CS01_semco_b1 brcmfmac4375b1-pcie.txt || link nvram.txt_1rh_es43_b1 brcmfmac4375b1-pcie.txt
 link bcm4375B1_semco.hcd BCM4362A2.hcd || link bcm4375B1_murata.hcd BCM4362A2.hcd
+# Samsung builds three patches into its kernels; a retail phone takes the longest
+# (ssp_dev.c get_patch_version). An empty file marks a recovery without any (TWRP).
+RP=${RP:-/dev/disk/by-partlabel/recovery}
+if [ ! -e "$SP" ] && [ -e "$RP" ]; then
+	python3 -I - "$RP" "$SP" <<'EOF' && copied=1 && log "sensor hub patch" || { : > "$SP"; log "no sensor hub patch in recovery: no sensors"; }
+import re, sys
+d = open(sys.argv[1], 'rb').read()
+found = [(int(m.group(1)), m.start()) for m in re.finditer(
+    rb'<FormatVersion=[^\n]*\n<Crc=\d+>\n<BlobLength=(\d+)>\n<AsicVersion=0x004775B0>', d)]
+if not found:
+    sys.exit(1)
+start = max(found)[1]
+end = d.index(b'>\n', d.index(b'<Blob=', start)) + 2
+open(sys.argv[2], 'wb').write(d[start:end])
+EOF
+fi
 if [ $copied = 1 ]; then log "rebooting once"; sync; [ -n "${NOREBOOT:-}" ] || systemctl --no-block reboot; fi
 exit 0
