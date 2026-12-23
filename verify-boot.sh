@@ -4,10 +4,13 @@
 # The userdata image goes on a GPT disk, and U-Boot (built for the host) runs the phone's own
 # s10_load on it, with "scsi 0" replaced by that disk and addresses that fit the sandbox.
 set -eu
+trap 'echo "FAIL  line $LINENO: $BASH_COMMAND"' ERR
 chmod +x "$4"; SB=$(realpath "$4")
 say() { echo "PASS  $1"; }
 
-line=$(tail -n 1 "$1"); [ "$(head -c -$((${#line} + 1)) "$1" | md5sum | cut -d' ' -f1)" = "${line%% *}" ]; say "Odin md5 trailer"
+# the md5 line follows the tar's zero padding directly, without a newline
+line=$(tail -c 200 "$1" | tr -d '\0' | tail -n 1)
+[ "$(head -c -$((${#line} + 1)) "$1" | md5sum | cut -d' ' -f1)" = "${line%% *}" ]; say "Odin md5 trailer"
 tar -xf "$1" 2>/dev/null || true
 python3 - <<'PY'
 import struct
