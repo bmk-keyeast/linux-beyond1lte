@@ -36,7 +36,7 @@ grep -E '^(s10_|bootcmd|bootmenu_)' "$3"
 timeout 120 "$SB" -c "host bind 0 $PWD/disk; host load hostfs - 100000 $PWD/env.txt; env import -t 100000 \${filesize}; run s10_load && echo LOADED; crc32 \${kernel_addr_r} \${filesize}; fdt addr \${fdt_addr_r}; fdt print / model; echo uuid=\${s10_uuid}=; setenv s10_image Image.prev; setenv s10_dtb prev.dtb; run s10_load && echo PREVIOUS" < /dev/null | tee out.txt
 grep -q '^LOADED' out.txt; say "s10_load"
 crc=$(python3 -c "import zlib;print('%08x'%zlib.crc32(open('m/boot/s10/Image','rb').read()))")
-grep -q '^PREVIOUS' out.txt; say "s10_load, previous kernel"
+if [ -e m/boot/s10/Image.prev ]; then grep -q '^PREVIOUS' out.txt; say "s10_load, previous kernel"; fi
 grep -q "==> $crc" out.txt; say "kernel read intact by U-Boot"
 grep -q 'SM-G975' out.txt; say "S10+ device tree"
 grep -qi "uuid=$uuid=" out.txt; say "root=PARTUUID"

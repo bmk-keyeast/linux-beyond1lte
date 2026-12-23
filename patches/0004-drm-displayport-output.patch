@@ -3,7 +3,7 @@ drm/tiny: exynos9820: DisplayPort output through DECON2
 Taken from pulpoff/linux-beyond0lte afb7f3a2ae (GPL-2.0), adapted to the S10+ tree.
 ---
 diff --git a/drivers/gpu/drm/tiny/Kconfig b/drivers/gpu/drm/tiny/Kconfig
-index 3854fa4..addddc5 100644
+index 3854fa4..6208da2 100644
 --- a/drivers/gpu/drm/tiny/Kconfig
 +++ b/drivers/gpu/drm/tiny/Kconfig
 @@ -56,9 +56,22 @@ config DRM_CIRRUS_QEMU
@@ -24,7 +24,7 @@ index 3854fa4..addddc5 100644
  config DRM_EXYNOS9820_DECON
  	tristate "Exynos9820 DECON0 bootloader-display takeover"
  	depends on DRM && OF && (ARCH_EXYNOS || COMPILE_TEST)
-+	depends on DRM_EXYNOS9820_DP
++	depends on DRM_EXYNOS9820_DP || !DRM_EXYNOS9820_DP
 +	select DRM_BRIDGE_CONNECTOR
  	select APERTURE_HELPERS
  	select BACKLIGHT_CLASS_DEVICE

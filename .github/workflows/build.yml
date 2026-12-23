@@ -15,15 +15,15 @@ jobs:
   kernel:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
-    strategy: { matrix: { include: [{ name: kernel }, { name: prev, prev: 1 }] } }
-    env: { PREV: "${{ matrix.prev }}" }
+    strategy: { matrix: { kernel: [verified, modified] } }
+    env: { KERNEL: "${{ matrix.kernel }}" }
     steps:
       - uses: actions/checkout@v4
       - id: cache
         uses: actions/cache@v4
         with:
           path: out/kernel.tar.zst
-          key: ${{ matrix.name }}-${{ hashFiles('build-kernel.sh', 'versions', 'patches/*') }}
+          key: ${{ matrix.kernel }}-${{ hashFiles('build-kernel.sh', 'versions', 'patches/*') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get -qq update
@@ -31,7 +31,7 @@ jobs:
             cpio rsync zstd kmod python3 xz-utils >/dev/null
           sh build-kernel.sh
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.name }}", path: out/kernel.tar.zst, compression-level: 0 }
+        with: { name: "kernel-${{ matrix.kernel }}", path: out/kernel.tar.zst, compression-level: 0 }
 
   uboot:
     runs-on: ubuntu-24.04-arm
@@ -62,42 +62,43 @@ jobs:
     needs: kernel
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
-    strategy: { fail-fast: false, matrix: { de: [desktop, server] } }
-    env: { DE: "${{ matrix.de }}" }
+    strategy: { fail-fast: false, matrix: { de: [desktop, server], kernel: [verified, modified] } }
+    env: { DE: "${{ matrix.de }}", KERNEL: "${{ matrix.kernel }}", NAME: "${{ matrix.de }}-${{ matrix.kernel }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: kernel }
-      - uses: actions/download-artifact@v4
-        with: { name: prev, path: prev }
+        with: { pattern: kernel-* }
       - run: |
           sudo apt-get -qq update
           sudo apt-get -qq install -y --no-install-recommends debootstrap android-sdk-libsparse-utils e2fsprogs xz-utils zstd \
             systemd-container kmod >/dev/null
-      - run: sudo -E sh build-rootfs.sh kernel.tar.zst prev/kernel.tar.zst
       - run: |
-          sudo chown "$(id -u):$(id -g)" out out/s10plus-ubuntu-$DE.tar.md5 && cd out && xz -T0 -6 s10plus-ubuntu-$DE.tar.md5
+          # the modified image carries the verified kernel too, for U-Boot's "previous kernel"
+          if [ $KERNEL = modified ]; then prev=kernel-verified/kernel.tar.zst; else prev=; fi
+          sudo -E sh build-rootfs.sh kernel-$KERNEL/kernel.tar.zst $prev
+      - run: |
+          sudo chown "$(id -u):$(id -g)" out out/s10plus-ubuntu-$NAME.tar.md5 && cd out && xz -T0 -6 s10plus-ubuntu-$NAME.tar.md5
           sudo rm -rf rootfs userdata.img
       - name: Check the finished file from the inside
-        run: sudo bash verify-image.sh out/s10plus-ubuntu-$DE.tar.md5.xz $DE
+        run: sudo bash verify-image.sh out/s10plus-ubuntu-$NAME.tar.md5.xz $DE $KERNEL
       - uses: actions/upload-artifact@v4
-        with: { name: "rootfs-${{ matrix.de }}", path: "out/*.tar.md5.xz", compression-level: 0 }
+        with: { name: "rootfs-${{ matrix.de }}-${{ matrix.kernel }}", path: "out/*.tar.md5.xz", compression-level: 0 }
 
   boot:
     needs: [uboot, rootfs]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { de: [desktop, server] } }
+    strategy: { fail-fast: false, matrix: { de: [desktop, server], kernel: [verified, modified] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: uboot }
       - uses: actions/download-artifact@v4
-        with: { name: "rootfs-${{ matrix.de }}" }
+        with: { name: "rootfs-${{ matrix.de }}-${{ matrix.kernel }}" }
       - run: |
           sudo apt-get -qq update
           sudo apt-get -qq install -y --no-install-recommends android-sdk-libsparse-utils device-tree-compiler gdisk xz-utils >/dev/null
-      - run: sudo bash verify-boot.sh s10plus-uboot.tar.md5 s10plus-ubuntu-${{ matrix.de }}.tar.md5.xz u-boot-initial-env u-boot-sandbox
+      - run: sudo bash verify-boot.sh s10plus-uboot.tar.md5 s10plus-ubuntu-${{ matrix.de }}-${{ matrix.kernel }}.tar.md5.xz u-boot-initial-env u-boot-sandbox
 
   release:
     needs: boot
@@ -107,7 +108,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: dl, merge-multiple: true }
+        with: { path: dl, pattern: rootfs-*, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { path: dl, name: uboot }
       - run: |
           cd dl && rm -f u-boot-initial-env u-boot-sandbox
           sha256sum * > SHA256SUMS

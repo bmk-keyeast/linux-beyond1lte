@@ -1,14 +1,15 @@
 #!/bin/sh
 # Ubuntu 24.04 (arm64) for the Galaxy S10+, as an Odin file (AP -> userdata). Root, arm64 host.
-#   sudo DE=desktop sh build-rootfs.sh kernel.tar.zst prev.tar.zst      DE: desktop (GNOME) or server
+#   sudo DE=desktop NAME=desktop-modified sh build-rootfs.sh modified.tar.zst verified.tar.zst
+# DE: desktop (GNOME) or server. The second kernel, if given, is U-Boot's "previous kernel".
 # The image is a bare ext4 file system: U-Boot reads the kernel from it, the kernel mounts it by
 # PARTUUID without an initramfs, systemd grows it to the whole partition on the first boot.
 set -eu
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-KTAR=$(realpath "$1"); PTAR=$(realpath "$2")
+KTAR=$(realpath "$1"); PTAR=${2:+$(realpath "$2")}
 TOP=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$TOP/out}
-DE=${DE:-desktop}
+DE=${DE:-desktop}; NAME=${NAME:-$DE}
 SUITE=${SUITE:-noble}
 MIRROR=${MIRROR:-http://ports.ubuntu.com/ubuntu-ports}
 case $DE in
@@ -107,7 +108,11 @@ chmod 600 "$R/etc/netplan/01-s10.yaml"
 echo 'LABEL=s10root / ext4 defaults,noatime,x-systemd.growfs 0 1' > "$R/etc/fstab"
 
 # kernel, modules, sound and Wi-Fi settings (the tarball has lib/, the rootfs a /lib link: keep it)
-for t in "$KTAR" "$PTAR"; do tar -C "$R" --keep-directory-symlink --no-same-owner --zstd -xf "$t"; done
+untar() { tar -C "$R" --keep-directory-symlink --no-same-owner --zstd -xf "$1"; }
+if [ -n "$PTAR" ]; then
+	untar "$PTAR"; mv "$R/boot/s10/Image" "$R/boot/s10/Image.prev"; mv "$R/boot/s10/exynos9820-beyond2lte.dtb" "$R/boot/s10/prev.dtb"
+fi
+untar "$KTAR"
 for k in $(ls "$R/lib/modules"); do chroot "$R" depmod -a "$k"; done
 cp -a "$TOP/rootfs/." "$R/"; chown -R 0:0 "$R/etc" "$R/usr/local"
 chmod 755 "$R"/usr/local/sbin/*
@@ -129,7 +134,7 @@ img2simg "$OUT/rootfs.ext4" "$OUT/userdata.img" 4096
 rm -f "$OUT/rootfs.ext4"
 
 cd "$OUT"
-T=s10plus-ubuntu-$DE.tar
+T=s10plus-ubuntu-$NAME.tar
 rm -f $T $T.md5
 tar --format=ustar -cf $T userdata.img
 md5sum -t $T >> $T

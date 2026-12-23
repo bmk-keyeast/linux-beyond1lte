@@ -1,9 +1,9 @@
 #!/bin/bash
 # Checks a released userdata image from the inside, without a phone:
-#   sudo bash verify-image.sh s10plus-ubuntu-<de>.tar.md5.xz <de>
+#   sudo bash verify-image.sh s10plus-ubuntu-<de>-<kernel>.tar.md5.xz <de> <kernel>
 # Prints PASS/FAIL per check, exits 1 if any failed. The image is only mounted read-only.
 set -u
-F=$1; DE=$2; W=$(mktemp -d); M=$W/mnt; bad=0
+F=$1; DE=$2; KERNEL=$3; W=$(mktemp -d); M=$W/mnt; bad=0
 ok()  { if eval "$2" >/dev/null 2>&1; then echo "PASS  $1"; else echo "FAIL  $1"; bad=1; fi; }
 xz -dc "$F" > "$W/t" || exit 1
 line=$(tail -c 200 "$W/t" | tail -n 1); len=$((${#line} + 1)); size=$(stat -c %s "$W/t")
@@ -17,13 +17,19 @@ dumpe2fs -h "$W/raw" 2>/dev/null | grep -E '^(Filesystem volume name|Filesystem 
 mkdir "$M"; mount -o loop,ro,noload "$W/raw" "$M" || exit 1
 
 ok "kernel Image"            "[ -s $M/boot/s10/Image ]"
-K=$(ls "$M/lib/modules" | grep -v -- -prev); echo "      modules: $K"
-ok "previous kernel" "[ -s $M/boot/s10/Image.prev ] && [ -s $M/boot/s10/prev.dtb ] && modinfo -b $M -k $K-prev brcmfmac"
+K=$(ls "$M/lib/modules" | grep -- "-$KERNEL\$"); echo "      modules: $(ls "$M/lib/modules" | xargs)"
+ok "Image is the $KERNEL kernel" "strings -n 20 $M/boot/s10/Image | grep -q 'Linux version $K '"
 ok "/lib is still a link"    "[ -L $M/lib ]"
 ok "modules.dep"             "[ -s $M/lib/modules/$K/modules.dep ]"
 ok "S10+ device tree" "grep -aq SM-G975 $M/boot/s10/exynos9820-beyond2lte.dtb"
-ok "DisplayPort and USB 3 in the device tree" "grep -aq samsung,exynos9820-dp $M/boot/s10/exynos9820-beyond2lte.dtb && grep -aq snps,elastic-buf-mode-quirk $M/boot/s10/exynos9820-beyond2lte.dtb"
-for m in panfrost brcmfmac hci_uart r8152 ax88179_178a ch341 cp210x ftdi_sio uvcvideo s5p-mfc nfsd bcm4775-shub br_netfilter; do
+if [ "$KERNEL" = modified ]; then
+	ok "DisplayPort and USB 3 in the device tree" "grep -aq samsung,exynos9820-dp $M/boot/s10/exynos9820-beyond2lte.dtb && grep -aq snps,elastic-buf-mode-quirk $M/boot/s10/exynos9820-beyond2lte.dtb"
+	ok "module bcm4775-shub" "modinfo -b $M -k $K bcm4775-shub"
+	ok "previous kernel is the verified one" "strings -n 20 $M/boot/s10/Image.prev | grep -q 'Linux version .*-verified ' && [ -s $M/boot/s10/prev.dtb ] && modinfo -b $M -k ${K%-modified}-verified brcmfmac"
+else
+	ok "no ported device tree nodes" "! grep -aq samsung,exynos9820-dp $M/boot/s10/exynos9820-beyond2lte.dtb"
+fi
+for m in panfrost brcmfmac hci_uart r8152 ax88179_178a ch341 cp210x ftdi_sio uvcvideo s5p-mfc nfsd br_netfilter; do
 	ok "module $m" "modinfo -b $M -k $K $m"
 done
 for s in "$M"/usr/local/sbin/s10-*; do ok "executable $(basename $s)" "[ -x $s ]"; done

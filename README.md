@@ -11,9 +11,23 @@
 
 버전은 `versions`에 고정돼 있습니다. 이 브랜치에 푸시하면 GitHub Actions가 빌드하고, 검사를 통과한 파일만 릴리스에 올립니다.
 
+## 두 가지 이미지
+
+| | `verified` | `modified` |
+|---|---|---|
+| 커널 | omnipha 커널 그대로(NAS·KVM용 드라이버 옵션만 켬) | 같은 커널 + `patches/` |
+| USB 2, 화면, 터치, GPU, Wi-Fi, 영상 코덱 | O | O |
+| PD 허브에서 호스트 전환, 충전 상한, 일반 충전기 전류 제한 | X | O |
+| USB 3와 허브 수정, DisplayPort, 센서 | X | O |
+| U-Boot 메뉴 `Ubuntu, previous kernel` | 없음 | `verified` 커널로 켬 |
+
+`verified`의 커널은 다른 개발자가 S10+에서 확인한 소스입니다. `modified`는 그 위에 S10e에서 확인된 코드를 합친 것이라 이 조합으로 확인된 적이 없습니다.
+
 ## 상태
 
 **이 저장소의 이미지는 실제 폰에서 부팅해 본 적이 없습니다.** 아래 "실기 확인"은 omnipha가 자신의 S10+(SM-G975F)에서 같은 커널로 확인했다고 적은 것이고, "S10e에서 확인"은 pulpoff가 S10e에서 확인한 코드를 이 커널로 옮긴 것입니다(S10+에서는 미확인).
+
+`modified` 기준:
 
 | 기능 | 상태 |
 |---|---|
@@ -38,7 +52,7 @@
 1. 순정 펌웨어 4종(BL, AP, CP, CSC)을 PC에 받아 둡니다. 되돌릴 때 필요합니다.
 2. 부트로더 언락: 설정 → 휴대전화 정보 → 소프트웨어 정보 → 빌드번호 7번 → 개발자 옵션 → **OEM 잠금 해제**. 전원을 끄고 볼륨 아래 + 빅스비를 누른 채 PC에 USB를 연결하고, 볼륨 위를 길게 눌러 해제합니다. 폰이 초기화됩니다.
 3. 안드로이드를 한 번 켜서 Wi-Fi에 연결하고, OEM 잠금 해제가 켜진 채 회색인지 확인합니다.
-4. 릴리스에서 `s10plus-uboot.tar.md5`와 `s10plus-ubuntu-desktop.tar.md5.xz`(또는 `server`)를 받고, `.xz`는 7-Zip으로 풉니다.
+4. 릴리스에서 `s10plus-uboot.tar.md5`와 `s10plus-ubuntu-desktop-modified.tar.md5.xz`(또는 `-verified`, 화면이 필요 없으면 `server`)를 받고, `.xz`는 7-Zip으로 풉니다.
 5. 다운로드 모드 → Odin → 옵션에서 **Auto Reboot 끄기**, Re-Partition은 꺼진 그대로 → AP에 `s10plus-ubuntu-*.tar.md5` → Start.
 6. 다운로드 모드로 다시 들어가 AP에 `s10plus-uboot.tar.md5` → Start.
 7. 볼륨 아래 + 전원을 길게 눌러 재시작합니다. 첫 부팅에서 폰에 남아 있는 vendor·recovery 파티션의 Wi-Fi·블루투스·센서 펌웨어를 복사하고 한 번 더 재시작합니다.
@@ -47,7 +61,7 @@
 
 ## 문제가 생기면
 
-- **U-Boot 메뉴**: 켜질 때 볼륨 아래. `Ubuntu, previous kernel`은 USB 3·DisplayPort·센서를 옮기기 전 커널로 켭니다(새 커널에서 화면이 안 나올 때). `Ubuntu, verbose`는 커널 메시지를 화면에 보이고, `Last kernel log`는 직전 커널의 로그(ramoops)를 보여 줍니다.
+- **U-Boot 메뉴**: 켜질 때 볼륨 아래. `Ubuntu, previous kernel`은 `modified` 이미지에 함께 든 `verified` 커널로 켭니다(화면이 안 나올 때). `Ubuntu, verbose`는 커널 메시지를 화면에 보이고, `Last kernel log`는 직전 커널의 로그(ramoops)를 보여 줍니다.
 - **PC의 USB 포트에 연결**: 시리얼 포트(CDC-ACM)가 생기고 로그인할 수 있습니다.
 - **부팅된 뒤**: `journalctl -b -1`, 커널 패닉은 `/var/lib/systemd/pstore`.
 - 순정 리커버리와 TWRP로는 ramoops를 읽을 수 없습니다. 삼성 커널이 시작할 때 그 메모리를 지웁니다.
