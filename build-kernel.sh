@@ -18,17 +18,22 @@ $M beyond2lte_defconfig
 scripts/config --set-str LOCALVERSION -s10plus --disable LOCALVERSION_AUTO \
 	--disable DEBUG_INFO_BTF --enable DEBUG_INFO_NONE --disable DEBUG_INFO_DWARF5 \
 	--module USB_SERIAL_CH341 --module USB_SERIAL_CP210X --module USB_SERIAL_FTDI_SIO --enable USB_ACM \
-	--module USB_VIDEO_CLASS --enable USB_UAS \
+	--enable MEDIA_USB_SUPPORT --module USB_VIDEO_CLASS --enable USB_UAS \
 	--module USB_NET_AX88179_178A --module USB_NET_CDCETHER --module USB_NET_CDC_NCM \
-	--module NFSD --enable NFSD_V4 --module CIFS --module BTRFS_FS --module MD_RAID1 --module DM_CRYPT
+	--module NFSD --enable NFSD_V4 --module CIFS --module BTRFS_FS --enable BLK_DEV_MD --module MD_RAID1 --module DM_CRYPT
 $M olddefconfig
+# olddefconfig drops what lacks a dependency: name all of it at once
+miss=
 # root is mounted without an initramfs: these must be built in
 for o in SCSI_UFS_EXYNOS PHY_SAMSUNG_UFS EXT4_FS EFI_PARTITION DEVTMPFS_MOUNT PSTORE_RAM USB_CONFIGFS_ACM; do
-	grep -q "^CONFIG_$o=y" .config || { echo "CONFIG_$o is not built in" >&2; exit 1; }
+	grep -q "^CONFIG_$o=y" .config || miss="$miss $o=y"
 done
-for o in USB_SERIAL_CH341 USB_SERIAL_CP210X USB_VIDEO_CLASS USB_RTL8152 USB_NET_AX88179_178A NFSD DRM_PANFROST; do
-	grep -q "^CONFIG_$o=[ym]" .config || { echo "CONFIG_$o is off" >&2; exit 1; }
+for o in USB_SERIAL_CH341 USB_SERIAL_CP210X USB_SERIAL_FTDI_SIO USB_ACM USB_VIDEO_CLASS USB_UAS USB_RTL8152 \
+	USB_NET_AX88179_178A USB_NET_CDCETHER USB_NET_CDC_NCM NFSD CIFS BTRFS_FS MD_RAID1 DM_CRYPT DRM_PANFROST \
+	BRCMFMAC BT_HCIUART VIDEO_SAMSUNG_S5P_MFC TYPEC_MAX77705 CHARGER_MAX77705 BATTERY_MAX17042; do
+	grep -q "^CONFIG_$o=[ym]" .config || miss="$miss $o"
 done
+[ -z "$miss" ] || { echo "missing from .config:$miss" >&2; exit 1; }
 $M Image modules exynos/exynos9820-beyond2lte.dtb
 
 S=$OUT/stage; rm -rf "$S"; mkdir -p "$S/boot/s10"
