@@ -15,13 +15,17 @@ jobs:
   kernel:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
+    permissions: { contents: read, actions: read }
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y --no-install-recommends clang-17 lld-17 llvm-17 make bc bison flex libssl-dev libelf-dev \
-            cpio rsync zstd kmod python3 xz-utils >/dev/null
-      - run: sh build-kernel.sh
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: out/kernel.tar.zst
+          key: kernel-${{ hashFiles('build-kernel.sh', 'versions', 'patches/*') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: gh run download 51235927448 -R "$GITHUB_REPOSITORY" -n kernel -D out  # SEED
+        env: { GH_TOKEN: "${{ github.token }}" }
       - uses: actions/upload-artifact@v4
         with: { name: kernel, path: out/kernel.tar.zst, compression-level: 0 }
 
@@ -66,7 +70,7 @@ jobs:
             systemd-container kmod >/dev/null
       - run: sudo -E sh build-rootfs.sh kernel.tar.zst
       - run: |
-          cd out && sudo chown "$(id -u)" s10plus-ubuntu-$DE.tar.md5 && xz -T0 -6 s10plus-ubuntu-$DE.tar.md5
+          sudo chown "$(id -u)" out out/s10plus-ubuntu-$DE.tar.md5 && cd out && xz -T0 -6 s10plus-ubuntu-$DE.tar.md5
           sudo rm -rf rootfs userdata.img
       - name: Check the finished file from the inside
         run: sudo bash verify-image.sh out/s10plus-ubuntu-$DE.tar.md5.xz $DE
