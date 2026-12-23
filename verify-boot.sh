@@ -26,10 +26,10 @@ strings -a boot.img | grep -q '^pstore display'; say "U-Boot has pstore"
 xz -dc "$2" > t; tar -xf t userdata.img 2>/dev/null || true; rm t
 simg2img userdata.img raw; rm userdata.img
 truncate -s $(($(stat -c %s raw) + 4194304)) disk
-sgdisk -q -n 1:2048:+$(($(stat -c %s raw) / 512)) -c 1:userdata disk
+sgdisk -n 1:2048:+$(($(stat -c %s raw) / 512)) -c 1:userdata disk
 dd if=raw of=disk bs=1M seek=1 conv=notrunc,sparse status=none
 mkdir -p m; mount -o loop,ro,noload raw m
-uuid=$(sgdisk -i 1 disk | awk '/unique GUID/{print tolower($NF)}')
+uuid=$(sgdisk -i 1 disk | awk '/unique GUID/{print tolower($NF)}'); [ -n "$uuid" ]	# sgdisk hides its own errors
 
 sed -E 's/ufs init; *//; s/scsi scan; *//; s/scsi 0/host 0/g; s/^kernel_addr_r=.*/kernel_addr_r=0x1000000/; s/^fdt_addr_r=.*/fdt_addr_r=0x800000/' "$3" > env.txt
 grep -E '^(s10_|bootcmd|bootmenu_)' "$3"
