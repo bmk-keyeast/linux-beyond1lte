@@ -1,0 +1,58 @@
+# Opens the released images and checks them (no phone needed). See s10/verify-image.sh.
+name: s10-verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to check"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rootfs:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        de: [desktop, lomiri, server]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: s10, fetch-depth: 1 }
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends android-sdk-libsparse-utils systemd-container kmod >/dev/null
+          gh release download "${{ inputs.tag }}" -R "$GITHUB_REPOSITORY" -p "s10-ubuntu-${{ matrix.de }}-userdata.tar.md5.xz"
+      - run: sudo bash s10/verify-image.sh "s10-ubuntu-${{ matrix.de }}-userdata.tar.md5.xz" "${{ matrix.de }}"
+
+  # The phone's U-Boot tree as a host program: does its ext4 reader load the kernel from the image?
+  uboot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: "s10\nmobian/uboot", fetch-depth: 1 }
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends android-sdk-libsparse-utils build-essential bc bison flex \
+            libssl-dev libgnutls28-dev uuid-dev swig python3-dev python3-setuptools python3-pyelftools libsdl2-dev device-tree-compiler >/dev/null
+          gh release download "${{ inputs.tag }}" -R "$GITHUB_REPOSITORY" -p "s10-ubuntu-server-userdata.tar.md5.xz" -p "s10-uboot-boot.tar.md5"
+      - name: boot tar
+        run: |
+          tar -tvf s10-uboot-boot.tar.md5 2>/dev/null; tar -xf s10-uboot-boot.tar.md5 2>/dev/null || true
+          strings -a boot.img | grep -E '^(s10_|bootcmd=|bootdelay=)' | head -20
+      - name: ext4 through U-Boot
+        run: |
+          git clone -q --depth 1 -b exynos9820 https://github.com/chiffathefox/u-boot.git ub
+          (cd ub && make -s sandbox_defconfig && make -s -j"$(nproc)" NO_SDL=1 u-boot 2>&1 | tail -5)
+          xz -dc s10-ubuntu-server-userdata.tar.md5.xz | tar -xf - userdata.img 2>/dev/null || true
+          simg2img userdata.img raw.img
+          timeout 60 ./ub/u-boot -c "host bind 0 $PWD/raw.img; ls host 0 /boot/s10; load host 0 1000000 /boot/s10/Image; printenv filesize; crc32 1000000 \${filesize}" | tee out.txt
+          mkdir m && sudo mount -o loop,ro,noload raw.img m && ls -l m/boot/s10 && python3 -c "import zlib;print('host crc32 %08x'%zlib.crc32(open('m/boot/s10/Image','rb').read()))"
