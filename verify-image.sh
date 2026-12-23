@@ -23,11 +23,11 @@ ok "/lib is still a link"    "[ -L $M/lib ]"
 ok "modules.dep"             "[ -s $M/lib/modules/$K/modules.dep ]"
 ok "S10+ device tree" "grep -aq SM-G975 $M/boot/s10/exynos9820-beyond2lte.dtb"
 if [ "$KERNEL" = modified ]; then
-	ok "DisplayPort and USB 3 in the device tree" "grep -aq samsung,exynos9820-dp $M/boot/s10/exynos9820-beyond2lte.dtb && grep -aq snps,elastic-buf-mode-quirk $M/boot/s10/exynos9820-beyond2lte.dtb"
+	ok "DisplayPort and USB 3 in the device tree" "grep -aq displayport@130b0000 $M/boot/s10/exynos9820-beyond2lte.dtb && grep -aq snps,elastic-buf-mode-quirk $M/boot/s10/exynos9820-beyond2lte.dtb"
 	ok "module bcm4775-shub" "modinfo -b $M -k $K bcm4775-shub"
 	ok "previous kernel is the verified one" "strings -n 20 $M/boot/s10/Image.prev | grep -q 'Linux version .*-verified ' && [ -s $M/boot/s10/prev.dtb ] && modinfo -b $M -k ${K%-modified}-verified brcmfmac"
 else
-	ok "no ported device tree nodes" "! grep -aq samsung,exynos9820-dp $M/boot/s10/exynos9820-beyond2lte.dtb"
+	ok "no ported device tree nodes" "! grep -aq displayport@130b0000 $M/boot/s10/exynos9820-beyond2lte.dtb"
 fi
 for m in panfrost brcmfmac hci_uart r8152 ax88179_178a ch341 cp210x ftdi_sio uvcvideo s5p-mfc nfsd br_netfilter; do
 	ok "module $m" "modinfo -b $M -k $K $m"
