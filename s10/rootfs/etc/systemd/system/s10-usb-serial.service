@@ -1,0 +1,8 @@
+[Unit]
+Description=S10: login prompt on a PC's USB port (CDC-ACM gadget)
+After=sys-kernel-config.mount
+Requires=sys-kernel-config.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/s10-usb-serial

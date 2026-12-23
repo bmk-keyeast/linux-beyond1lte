@@ -30,6 +30,7 @@ for u in s10-firstboot s10-touch-bind s10-gpu-load s10-bt-addr s10-charge-limit 
 done
 ok "no shared SSH host keys" "! ls $M/etc/ssh/ssh_host_*_key"
 ok "machine-id is per phone" "[ ! -s $M/etc/machine-id ] || grep -q uninitialized $M/etc/machine-id"
+ok "sshd makes its own keys" "grep -q 'ssh-keygen -A' $M/etc/systemd/system/ssh.service.d/10-host-keys.conf"
 ok "journal is persistent"   "[ -d $M/var/log/journal ]"
 ok "systemd-pstore enabled"  "systemctl --root=$M is-enabled systemd-pstore"
 ok "user ubuntu, password expired" "grep -Eq '^ubuntu:[^:]+:0:' $M/etc/shadow"
@@ -42,6 +43,10 @@ st=; for i in $(seq 1 45); do
 	st=$(systemctl -M s10v is-system-running 2>/dev/null); case $st in running|degraded) break;; esac; sleep 2
 done
 ok "user space boots ($st)" "[ '$st' = running -o '$st' = degraded ]"
+# a container has no touchscreen, and no LABEL=s10root to remount: those two fail here only
+fail=$(systemctl -M s10v --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | grep -vE '^(s10-touch-bind|systemd-remount-fs)\.service$')
+ok "no unexpected failed units" "[ -z '$fail' ]"
+ok "sshd answers with fresh keys" "systemd-run -q -M s10v --pipe --wait sh -c 'systemctl start ssh; ssh-keyscan -T 5 127.0.0.1 | grep -q ed25519'"
 echo "--- failed units"; systemctl -M s10v --failed --no-legend --plain 2>&1 | head -20
 echo "--- s10 units"; journalctl -M s10v -b --no-pager -o cat -u 's10-*' 2>&1 | head -40
 machinectl terminate s10v 2>/dev/null; sleep 2; umount "$M" 2>/dev/null

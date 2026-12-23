@@ -1,0 +1,18 @@
+#!/bin/sh
+# Debug login over USB: a CDC-ACM gadget, so the phone on a PC's USB port is a COM port
+# (/dev/ttyACM0) with a login prompt (serial-getty@ttyGS0). Run by udev for every UDC that
+# appears: at boot, and again when the port comes back from host mode, which leaves the
+# gadget unbound. In host mode (hub, KVM) there is no UDC and this does nothing.
+set -eu
+G=${G:-/sys/kernel/config/usb_gadget}/s10
+UDC=${UDC:-/sys/class/udc}
+if [ ! -d "$G" ]; then
+	mkdir -p "$G" "$G/strings/0x409" "$G/configs/c.1" "$G/functions/acm.usb0"
+	echo 0x1d6b > "$G/idVendor"	# Linux Foundation
+	echo 0x0104 > "$G/idProduct"	# multifunction composite gadget
+	echo "Galaxy S10 debug console" > "$G/strings/0x409/product"
+	ln -s "$G/functions/acm.usb0" "$G/configs/c.1/"
+fi
+[ -z "$(cat "$G/UDC" 2>/dev/null)" ] || exit 0
+u=$(ls "$UDC" | head -n 1)
+[ -z "$u" ] || echo "$u" > "$G/UDC"

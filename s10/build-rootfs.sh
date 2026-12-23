@@ -140,10 +140,15 @@ chroot "$R" depmod -a "$KREL"
 
 # port files (firmware from vendor, touch, GPU, USB KVM tuning)
 cp -a "$TOP/s10/rootfs/." "$R/"
+chmod 755 "$R"/usr/local/sbin/s10-*
 chroot "$R" systemctl enable s10-firstboot.service s10-touch-bind.service s10-gpu-load.service \
 	s10-bt-addr.service bluetooth.service s10-charge-limit.service
 
 umount "$R/dev" "$R/sys" "$R/proc"; trap - EXIT
+# the image is public: no identity of its own. sshd makes its keys on the first start
+# (ssh.service.d/10-host-keys.conf), systemd the machine id and the seed
+rm -f "$R"/etc/ssh/ssh_host_* "$R/var/lib/dbus/machine-id" "$R/var/lib/systemd/random-seed"
+: > "$R/etc/machine-id"
 rm -f "$R/etc/resolv.conf"; ln -s /run/systemd/resolve/stub-resolv.conf "$R/etc/resolv.conf"
 
 # ext4 that U-Boot reads: no orphan_file / csum_seed (newer than its ext4 reader);

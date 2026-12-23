@@ -10,7 +10,13 @@ set -u
 FW=${FW:-/usr/lib/firmware}
 copied=0
 log() { echo "s10-firstboot: $*"; }
-part() { for n in "$@"; do [ -b /dev/disk/by-partlabel/$n ] && { echo /dev/disk/by-partlabel/$n; return; }; done; }
+# udev may still be making the links this early in the boot: wait for them
+part() {
+	for i in $(seq 60); do
+		for n in "$@"; do [ -b /dev/disk/by-partlabel/$n ] && { echo /dev/disk/by-partlabel/$n; return; }; done
+		sleep 0.5
+	done
+}
 
 V=/run/s10-vendor
 mkdir -p $V $FW/brcm

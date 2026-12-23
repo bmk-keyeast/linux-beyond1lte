@@ -36,7 +36,11 @@ cp "$TOP/s10/uboot/exynos-mobile.env" board/samsung/exynos-mobile/exynos-mobile.
 # the S10 is the target: make its DT the default (the FIT still carries the others)
 sed -i 's|^CONFIG_DEFAULT_DEVICE_TREE=.*|CONFIG_DEFAULT_DEVICE_TREE="exynos/exynos9820-beyond2lte"|' configs/exynos9820_defconfig
 
+# "Last kernel log" in the menu: ramoops read in place, sizes as the DT's ramoops node
+echo CONFIG_CMD_PSTORE=y >> configs/exynos9820_defconfig
+echo CONFIG_CMD_PSTORE_MEM_ADDR=0xff800000 >> configs/exynos9820_defconfig
 make O=.output exynos9820_defconfig
+grep -q '^CONFIG_CMD_PSTORE=y' .output/.config
 make O=.output -j"$JOBS"
 cp .output/u-boot.bin "$OUT/u-boot-s10.bin"
 # the Linux DT, for checking what the kernel gets

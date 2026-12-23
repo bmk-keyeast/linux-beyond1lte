@@ -199,8 +199,27 @@ download mode는 언제든 **볼륨업 + 볼륨다운 + USB 연결**로 들어�
 - 유선: 허브에 USB 이더넷을 꽂으면 DHCP로 바로 ssh.
 - KVM: 캡처 `ustreamer --device=/dev/video0 --host=0.0.0.0 --port=8080`, HID 젠더는 `/dev/ttyUSB0`.
 
-U-Boot 메뉴(부팅 중 볼륨다운): Ubuntu / 이전 커널 / 자세한 로그 / download mode / 콘솔 / 전원 끄기.
+U-Boot 메뉴(부팅 중 볼륨다운): Ubuntu / 이전 커널 / 자세한 로그 / 직전 커널 로그 / download mode / 콘솔 / 전원 끄기.
 커널 인자는 `/boot/s10/bootargs.env`(`s10_args=...` 한 줄)로 다시 플래시하지 않고 바꿀 수 있습니다.
+
+## 디버그
+
+부팅이 어디까지 갔는지에 따라 보는 곳이 다릅니다.
+
+| 상황 | 로그를 얻는 방법 |
+|---|---|
+| 화면에 U-Boot 글자도 안 나옴 | 로그 없음. download mode에서 순정 펌웨어로 원복 |
+| 커널이 멈추거나 패닉 후 재부팅 | **U-Boot 메뉴(부팅 중 볼륨다운) → Last kernel log**: 직전 커널 로그(ramoops)를 화면에 출력. 사진으로 찍기 |
+| 더 자세한 부팅 로그가 필요 | U-Boot 메뉴 → Ubuntu, verbose |
+| Ubuntu는 떴는데 화면이나 Wi-Fi가 안 됨 | 폰을 **PC의 USB-A 포트**에 연결 → COM 포트(리눅스는 `/dev/ttyACM0`)를 PuTTY 등으로 열고 로그인 |
+| 한 번이라도 다시 부팅됨 | `journalctl -b -1`, `/var/lib/systemd/pstore` |
+
+- **리커버리로는 ramoops를 못 읽습니다.** 순정 리커버리와 TWRP의 삼성 커널은 부팅할 때 이 메모리(debug snapshot 영역)를
+  지웁니다. 문제가 나면 리커버리에 들어가지 말고 U-Boot 메뉴부터 여세요.
+- TWRP(beyond2lte)는 `adb shell`에서 userdata의 `/var/log/journal`, `/var/lib/systemd/pstore`를 꺼내는 용도로는 쓸 수 있습니다.
+  센서 패치를 순정 recovery에서 가져오므로, 첫 부팅이 끝난 뒤에 설치하세요.
+- USB 시리얼 콘솔은 폰이 USB 기기일 때만 있습니다. 허브에 꽂아 호스트가 되면 사라집니다.
+- 릴리스 이미지는 `s10-verify` 워크플로로 검사합니다(이미지 내용, 컨테이너에서 사용자 공간 부팅, U-Boot의 ext4 읽기).
 
 ## 바뀐 것 (pulpoff S10e 트리 대비)
 
