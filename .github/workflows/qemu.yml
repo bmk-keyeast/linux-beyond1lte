@@ -1,12 +1,12 @@
 name: qemu
-on: { push: { branches: [s10plus-qemu] } }
+on: { push: { branches: [s10plus-login] } }
 permissions: { contents: read }
-concurrency: { group: qemu2, cancel-in-progress: true }
+concurrency: { group: login, cancel-in-progress: true }
 jobs:
   modules:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { kernel: [modified, verified] } }
+    strategy: { fail-fast: false, matrix: { kernel: [modified] } }
     env: { KERNEL: "${{ matrix.kernel }}" }
     steps:
       - uses: actions/checkout@v4
@@ -28,8 +28,8 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
-    strategy: { fail-fast: false, matrix: { include: [ { de: desktop, kernel: modified }, { de: server, kernel: modified }, { de: desktop, kernel: verified } ] } }
-    env: { GH_TOKEN: "${{ github.token }}" }
+    strategy: { fail-fast: false, matrix: { include: [ { de: desktop, kernel: modified, how: key }, { de: desktop, kernel: modified, how: click } ] } }
+    env: { GH_TOKEN: "${{ github.token }}", HOW: "${{ matrix.how }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -38,19 +38,9 @@ jobs:
           sudo apt-get -qq update
           sudo apt-get -qq install -y --no-install-recommends android-sdk-libsparse-utils gdisk xz-utils qemu-system-arm qemu-efi-aarch64 ipxe-qemu busybox-static cpio zstd socat netpbm kmod >/dev/null
           gh release download s10plus-v2 -p "s10plus-ubuntu-${{ matrix.de }}-${{ matrix.kernel }}.tar.md5.xz"
-      - run: sudo bash qemu-test.sh s10plus-ubuntu-*.tar.md5.xz ${{ matrix.de }} ${{ matrix.kernel }}
+      - run: sudo -E bash login-test.sh s10plus-ubuntu-*.tar.md5.xz ${{ matrix.de }} ${{ matrix.kernel }}
       - if: always()
         run: sudo chown -R "$(id -u)" shots || true
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "shots-${{ matrix.de }}-${{ matrix.kernel }}", path: shots }
-  bt:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: git fetch -q --depth 1 origin s10plus:refs/remotes/origin/s10plus
-      - run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y --no-install-recommends "linux-modules-extra-$(uname -r)" bluez bluez-test-tools >/dev/null
-      - run: sudo git config --global --add safe.directory "$PWD"; sudo bash bt-test.sh
+        with: { name: "shots-${{ matrix.how }}", path: shots }
