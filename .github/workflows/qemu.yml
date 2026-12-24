@@ -1,39 +1,16 @@
 name: qemu
 on: { push: { branches: [s10plus-login] } }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 concurrency: { group: login, cancel-in-progress: true }
 jobs:
-  modules:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { kernel: [modified] } }
-    env: { KERNEL: "${{ matrix.kernel }}" }
-    steps:
-      - uses: actions/checkout@v4
-      - id: cache
-        uses: actions/cache@v4
-        with: { path: mods, key: "qmods-${{ matrix.kernel }}-0158341aa0f587c4af0ecd327702db2952bc5dda0c73bc88421690e251945d7d" }
-      - if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y --no-install-recommends clang-17 lld-17 llvm-17 make bc bison flex libssl-dev libelf-dev cpio rsync zstd kmod python3 xz-utils >/dev/null
-          # the released kernel itself, plus two modules only this test loads
-          sed 's/--enable BLK_CGROUP/--module PCI_HOST_GENERIC --module DRM_BOCHS --enable BLK_CGROUP/' build-kernel.sh > bk.sh
-          sh bk.sh
-          mkdir mods; cp $(find out/stage/lib/modules -name 'pci-host-generic.ko*' -o -name 'bochs.ko*') mods/; ls mods
-      - uses: actions/upload-artifact@v4
-        with: { name: "mods-${{ matrix.kernel }}", path: mods }
   boot:
-    needs: modules
-    if: always()
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
     strategy: { fail-fast: false, matrix: { include: [ { de: desktop, kernel: modified, how: key }, { de: desktop, kernel: modified, how: click } ] } }
     env: { GH_TOKEN: "${{ github.token }}", HOW: "${{ matrix.how }}" }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: "mods-${{ matrix.kernel }}", path: mods }
+      - run: gh run download 51520802146 -n mods-modified -D mods
       - run: |
           sudo apt-get -qq update
           sudo apt-get -qq install -y --no-install-recommends android-sdk-libsparse-utils gdisk xz-utils qemu-system-arm qemu-efi-aarch64 ipxe-qemu busybox-static cpio zstd socat netpbm kmod >/dev/null
