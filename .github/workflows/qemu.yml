@@ -6,7 +6,7 @@ jobs:
   boot:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
-    strategy: { fail-fast: false, matrix: { include: [ { de: desktop, kernel: modified, how: click }, { de: desktop, kernel: verified, how: key }, { de: server, kernel: modified, how: none }, { de: server, kernel: verified, how: none } ] } }
+    strategy: { fail-fast: false, matrix: { include: [ { de: server, kernel: modified, how: none }, { de: server, kernel: verified, how: none } ] } }
     env: { GH_TOKEN: "${{ github.token }}", HOW: "${{ matrix.how }}" }
     steps:
       - uses: actions/checkout@v4

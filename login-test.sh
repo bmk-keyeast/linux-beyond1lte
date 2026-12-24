@@ -60,9 +60,11 @@ T=400 S 'systemctl is-system-running --wait' ; f=$(S 'systemctl --failed --no-le
 S 'uname -r' | grep -q -- "-$KERNEL\$" && pass "$KERNEL kernel" || fail "kernel"
 [ "$(S 'df --output=size -BG / | tail -1 | tr -dc 0-9')" -gt 400 ] && pass "root grown" || fail "root size"
 S 'ls /dev/ttyUSB0' >/dev/null && pass "USB serial" || fail "USB serial"
+T=1200 S 'export DEBIAN_FRONTEND=noninteractive; apt-get -qq update && apt-get -qq install -y --no-install-recommends docker.io iptables samba nfs-kernel-server >/dev/null 2>&1; docker run --rm -p 8080:80 alpine sh -c "id; wget -qO- http://example.com | head -c 60"' > x; cat x; echo
+grep -q 'uid=0' x && grep -qi doctype x && pass "Docker container with network" || fail "Docker container"
 [ "$(S 'systemctl is-active docker smbd nfs-kernel-server' | grep -c '^active')" = 3 ] && pass "docker, smbd, nfs" || fail "services"
 S 'journalctl -k -p 3 -b --no-pager | tail -n 15'
-if [ "$DE" = server ]; then S poweroff; sleep 15; kill $Q 2>/dev/null; exit $bad; fi
+if [ "$DE" = server ]; then S poweroff; for i in $(seq 40); do kill -0 $Q 2>/dev/null || break; sleep 3; done; kill -0 $Q 2>/dev/null && fail "power off" || pass "power off"; exit $bad; fi
 S 'systemctl is-active gdm; pgrep -a gnome-shell; free -m | sed -n 2p'
 for i in $(seq 20); do S 'pgrep -u gdm gnome-shell' >/dev/null && break; sleep 6; done
 sleep 40; shot greeter
