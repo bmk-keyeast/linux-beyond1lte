@@ -33,7 +33,7 @@ for m in panfrost brcmfmac hci_uart r8152 ax88179_178a ch341 cp210x ftdi_sio uvc
 	ok "module $m" "modinfo -b $M -k $K $m"
 done
 for s in "$M"/usr/local/sbin/s10-*; do ok "executable $(basename $s)" "[ -x $s ]"; done
-for u in s10-firstboot s10-bt-addr s10-charge-limit beyond2lte-audio-route ssh NetworkManager bluetooth; do
+for u in s10-firstboot s10-bt-addr s10-charge-limit beyond2lte-audio-route beyond2lte-wifi-watchdog ssh NetworkManager bluetooth; do
 	ok "enabled $u" "systemctl --root=$M is-enabled $u"
 done
 ok "no shared SSH host keys" "! ls $M/etc/ssh/ssh_host_*_key"
@@ -43,7 +43,12 @@ ok "journal is persistent"   "[ -d $M/var/log/journal ]"
 ok "systemd-pstore enabled"  "systemctl --root=$M is-enabled systemd-pstore"
 ok "user ubuntu, password expired" "grep -Eq '^ubuntu:[^:]+:0:' $M/etc/shadow"
 ok "fstab grows root"        "grep -q x-systemd.growfs $M/etc/fstab"
-[ "$DE" = server ] || ok "gdm installed" "[ -x $M/usr/sbin/gdm3 ]"
+if [ "$DE" = desktop ]; then
+	ok "gdm installed" "[ -x $M/usr/sbin/gdm3 ]"
+	ok "keyboard on the login screen" "grep -q '^screen-keyboard-enabled=true' $M/etc/gdm3/greeter.dconf-defaults"
+	ok "no release upgrade offer" "grep -qx Prompt=never $M/etc/update-manager/release-upgrades"
+	ok "login opens the keyring" "ls $M/usr/lib/*/security/pam_gnome_keyring.so"
+fi
 
 # boot the user space in a container (host kernel, writes go to a tmpfs)
 systemd-nspawn -q -D "$M" --volatile=overlay --private-network -b -M s10v > "$W/boot.log" 2>&1 &

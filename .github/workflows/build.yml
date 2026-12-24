@@ -1,5 +1,5 @@
 # Kernel, U-Boot and Ubuntu for the Galaxy S10+. The files are opened and checked before they
-# are released: nothing reaches a release when a check fails.
+# are released: nothing reaches a release when a check fails. The release starts as a draft.
 name: s10plus
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 concurrency: { group: s10plus, cancel-in-progress: true }
 env:
-  TAG: s10plus-v2
+  TAG: s10plus-v3
 
 jobs:
   kernel:
@@ -115,5 +115,5 @@ jobs:
           cd dl && rm -f u-boot-initial-env u-boot-sandbox
           sha256sum * > SHA256SUMS
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Galaxy S10+ Ubuntu 24.04 ($TAG)" -F ../RELEASE.md
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "Galaxy S10+ Ubuntu 24.04 ($TAG)" -F ../RELEASE.md
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber *

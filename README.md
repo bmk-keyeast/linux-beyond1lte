@@ -9,7 +9,7 @@
 | U-Boot | [chiffathefox/u-boot](https://github.com/chiffathefox/u-boot) + `uboot/exynos-mobile.env` |
 | Ubuntu 24.04 | `build-rootfs.sh` (debootstrap): `desktop`(GNOME) 또는 `server` |
 
-버전은 `versions`에 고정돼 있습니다. 이 브랜치에 푸시하면 GitHub Actions가 빌드하고, 검사를 통과한 파일만 릴리스에 올립니다.
+버전은 `versions`에 고정돼 있습니다. 이 브랜치에 푸시하면 GitHub Actions가 빌드하고, 검사를 통과한 파일만 릴리스 초안에 올립니다.
 
 ## 두 가지 이미지
 
@@ -67,5 +67,6 @@
 - 순정 리커버리와 TWRP로는 ramoops를 읽을 수 없습니다. 삼성 커널이 시작할 때 그 메모리를 지웁니다.
 - 커널 인자 바꾸기: `/boot/s10/bootargs.env`에 `s10_args=...` 한 줄.
 - 충전 상한: `/etc/s10/charge-limit.conf`.
+- `do-release-upgrade`로 다음 Ubuntu 버전으로 올리지 마세요. 커널과 부팅 구성이 이 이미지 전용이라 확인된 적이 없습니다.
 
 **순정 복구**: 다운로드 모드에서 Odin으로 BL, AP, CP, CSC를 모두 플래시합니다. 다운로드 모드는 U-Boot와 무관하게 볼륨 키로 들어갑니다.
