@@ -60,7 +60,7 @@ desktop)
 		yaru-theme-gtk yaru-theme-icon yaru-theme-gnome-shell yaru-theme-sound \
 		fonts-noto-cjk fonts-noto-color-emoji ibus ibus-hangul language-pack-ko \
 		mesa-utils libgl1-mesa-dri mesa-vulkan-drivers dconf-cli xdg-user-dirs \
-		network-manager-gnome gnome-keyring \
+		network-manager-gnome gnome-keyring libpam-gnome-keyring \
 		pipewire-audio wireplumber vulkan-tools iio-sensor-proxy
 	;;
 esac
@@ -97,6 +97,10 @@ sleep-inactive-battery-type='nothing'
 idle-delay=uint32 300
 DCONF
 	dconf update
+	# the login screen reads its own settings: no keyboard on the phone there either
+	printf '\n[org/gnome/desktop/a11y/applications]\nscreen-keyboard-enabled=true\n' >> /etc/gdm3/greeter.dconf-defaults
+	# no offer of the next Ubuntu release: this kernel and boot setup are not its own
+	sed -i 's/^Prompt=.*/Prompt=never/' /etc/update-manager/release-upgrades
 fi
 EOF
 
@@ -117,7 +121,7 @@ for k in $(ls "$R/lib/modules"); do chroot "$R" depmod -a "$k"; done
 cp -a "$TOP/rootfs/." "$R/"; chown -R 0:0 "$R/etc" "$R/usr/local"
 chmod 755 "$R"/usr/local/sbin/*
 chroot "$R" systemctl enable s10-firstboot.service s10-bt-addr.service bluetooth.service \
-	s10-charge-limit.service beyond2lte-audio-route.service
+	s10-charge-limit.service beyond2lte-audio-route.service beyond2lte-wifi-watchdog.service
 
 umount "$R/dev" "$R/sys" "$R/proc"; trap - EXIT
 # the image is public: no identity of its own. sshd makes its keys on the first start

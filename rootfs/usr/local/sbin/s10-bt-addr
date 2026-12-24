@@ -1,18 +1,51 @@
-#!/bin/sh
-# Give hci0 the phone's own Bluetooth address, read from Samsung's EFS
-# partition (bt_addr). Without it the BCM4375 comes up as 43:75:B1:00:1F:AC.
-set -e
-# wait until hci_bcm has loaded the patch: before that the address reads 00:00:...
-ready() { btmgmt --index 0 info 2>/dev/null | grep -q 'addr ' && ! btmgmt --index 0 info | grep -q 'addr 00:00:00:00:00:00'; }
-for i in $(seq 1 60); do ready && break; sleep 1; done
-ready || exit 0
-m=/run/s10-efs
-mkdir -p $m
-mount -o ro /dev/disk/by-partlabel/efs $m
-addr=$(tr -d '\r\n' < $m/bluetooth/bt_addr 2>/dev/null || true)
-umount $m
-echo "$addr" | grep -Eq '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$' || exit 0
-# the kernel only takes a new address while the controller is powered off
-btmgmt --index 0 power off >/dev/null
-btmgmt --index 0 public-addr "$addr"
-btmgmt --index 0 power on >/dev/null
+#!/usr/bin/python3 -I
+"""Give hci0 the phone's own Bluetooth address, read from Samsung's EFS partition (bt_addr).
+Without it the BCM4375 comes up as 43:75:B1:00:1F:AC. Talks to the kernel's management socket
+itself: btmgmt hangs for ever when its input is /dev/null, as in a systemd service."""
+import ctypes, os, re, select, socket, struct, subprocess, sys, tempfile, time
+
+READ_INFO, SET_POWERED, SET_PUBLIC_ADDRESS = 0x04, 0x05, 0x39
+EFS = os.environ.get('EFS', '/dev/disk/by-partlabel/efs')
+
+s = socket.socket(31, socket.SOCK_RAW, 1)	# AF_BLUETOOTH, BTPROTO_HCI
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.bind(s.fileno(), struct.pack('<HHH', 31, 0xffff, 3), 6):	# no device, control channel
+    sys.exit(f's10-bt-addr: bind: {os.strerror(ctypes.get_errno())}')
+
+def mgmt(op, data=b''):
+    """status (None: no answer) and reply of a command to hci0"""
+    os.write(s.fileno(), struct.pack('<HHH', op, 0, len(data)) + data)
+    end = time.monotonic() + 15
+    while select.select([s], [], [], max(0, end - time.monotonic()))[0]:
+        p = os.read(s.fileno(), 4096)
+        if len(p) >= 9 and struct.unpack_from('<HHHH', p) in ((1, 0, len(p) - 6, op), (2, 0, len(p) - 6, op)):
+            return p[8], p[9:]
+    return None, b''
+
+def wait(op, data, ok):
+    for _ in range(60):
+        st, r = mgmt(op, data)
+        if st == 0 and ok(r):
+            return r
+        time.sleep(1)
+    sys.exit('s10-bt-addr: no Bluetooth controller')
+
+# until hci_bcm has loaded the patch there is no hci0, or its address reads 00:00:...
+now = wait(READ_INFO, b'', lambda r: any(r[:6]))[:6]
+m = tempfile.mkdtemp()
+subprocess.run(['mount', '-o', 'ro,noload', EFS, m], check=True)
+try:
+    addr = open(m + '/bluetooth/bt_addr').read().strip()
+finally:
+    subprocess.run(['umount', m]); os.rmdir(m)
+if not re.fullmatch('([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', addr):
+    sys.exit('s10-bt-addr: no address in EFS')
+want = bytes.fromhex(addr.replace(':', ''))[::-1]
+if want != now:
+    # only taken while the controller is off; it may leave and come back for it
+    mgmt(SET_POWERED, b'\0')
+    st, _ = mgmt(SET_PUBLIC_ADDRESS, want)
+    wait(SET_POWERED, b'\1', lambda r: True)
+    if st != 0:
+        sys.exit(f's10-bt-addr: address not taken (status {st})')
+print('s10-bt-addr: hci0 has the phone\'s address')
