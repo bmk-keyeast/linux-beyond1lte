@@ -1,7 +1,7 @@
 name: qemu
 on: { push: { branches: [s10plus-qemu] } }
 permissions: { contents: read }
-concurrency: { group: qemu, cancel-in-progress: true }
+concurrency: { group: qemu2, cancel-in-progress: true }
 jobs:
   modules:
     runs-on: ubuntu-24.04-arm
@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - id: cache
         uses: actions/cache@v4
-        with: { path: mods, key: "qmods-${{ matrix.kernel }}-${{ hashFiles('build-kernel.sh', 'versions', 'patches/*') }}" }
+        with: { path: mods, key: "qmods-${{ matrix.kernel }}-0158341aa0f587c4af0ecd327702db2952bc5dda0c73bc88421690e251945d7d" }
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get -qq update
@@ -44,3 +44,13 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "shots-${{ matrix.de }}-${{ matrix.kernel }}", path: shots }
+  bt:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: git fetch -q --depth 1 origin s10plus:refs/remotes/origin/s10plus
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y --no-install-recommends "linux-modules-extra-$(uname -r)" bluez bluez-test-tools >/dev/null
+      - run: sudo git config --global --add safe.directory "$PWD"; sudo bash bt-test.sh

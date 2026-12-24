@@ -5,6 +5,7 @@ Wants=bluetooth.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=240
 ExecStart=/usr/local/sbin/s10-bt-addr
 
 [Install]

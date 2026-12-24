@@ -18,6 +18,10 @@ dd if=raw of=disk bs=1M iflag=fullblock oflag=seek_bytes seek=$(($(start 3) * 51
 mount -o loop,offset=$(($(start 3) * 512)) disk mnt
 cp mnt/boot/s10/Image Image
 ssh-keygen -q -t ed25519 -N '' -f key; mkdir -p mnt/root/.ssh; cp key.pub mnt/root/.ssh/authorized_keys; chmod 700 mnt/root/.ssh
+# the fixes under test, as build-rootfs.sh and build-kernel.sh install them
+cp -r rootfs/usr rootfs/etc mnt/; chmod 755 mnt/usr/local/sbin/*
+DESTDIR=$PWD/mnt sh wifi/install-beyond2lte-wifi-watchdog
+ln -sf /etc/systemd/system/beyond2lte-wifi-watchdog.service mnt/etc/systemd/system/multi-user.target.wants/
 umount mnt
 mkdir -p ird/bin ird/dev ird/proc ird/new; cp "$(command -v busybox)" ird/bin/busybox
 for m in mods/*; do case $m in *.zst) zstd -qd $m -o ird/$(basename $m .zst);; *.xz) xz -dc $m > ird/$(basename $m .xz);; *.gz) gzip -dc $m > ird/$(basename $m .gz);; *) cp $m ird/;; esac; done
@@ -36,7 +40,7 @@ qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a76 -accel tcg,thread=mult
 	-device bochs-display,romfile=,xres=1280,yres=720 -device qemu-xhci,id=x,p2=8,p3=8 \
 	-drive if=none,id=d,file=disk,format=raw,cache=unsafe -device usb-storage,drive=d,bus=x.0 \
 	-netdev user,id=n,hostfwd=tcp:127.0.0.1:2222-:22 -device usb-net,netdev=n,bus=x.0 \
-	-device usb-kbd,bus=x.0 -device usb-tablet,bus=x.0 -chardev null,id=c -device usb-serial,chardev=c,bus=x.0 \
+	-device usb-kbd,bus=x.0 -device usb-tablet,bus=x.0 -chardev null,id=c -device usb-serial,chardev=c,always-plugged=on,bus=x.0 \
 	-display none -serial none -monitor unix:mon,server,nowait &
 Q=$!
 mon() { echo "$1" | socat - unix-connect:mon >/dev/null 2>&1; }
@@ -54,7 +58,7 @@ if [ -z "$ready" ]; then
 	mount -o loop,ro,noload,offset=$(($(start 3) * 512)) disk mnt; journalctl -D mnt/var/log/journal --no-pager | tail -n 300; umount mnt; exit 1
 fi
 pass "first boot copied the firmware and restarted, ssh over a USB LAN adapter (t=${SECONDS}s)"
-st=$(T=900 S 'systemctl is-system-running --wait'); [ "$st" = running ] && pass "system running (t=${SECONDS}s)" || fail "system state: $st"
+st=$(T=400 S 'systemctl is-system-running --wait'); [ "$st" = running ] && pass "system running (t=${SECONDS}s)" || fail "system state: $st"
 echo "--- failed units"; S 'systemctl --failed --no-legend --plain; for u in $(systemctl --failed --no-legend --plain | cut -d" " -f1); do journalctl -b -u $u --no-pager | tail -n 8; done'
 S 'uname -r' | grep -- "-$KERNEL\$" && pass "released $KERNEL kernel" || fail "kernel"
 S 'df -h / | tail -1; df -B1G --output=size / | tail -1' | tee x; [ "$(tail -1 x)" -gt 440 ] && pass "root grown to the whole partition" || fail "root size"
@@ -64,6 +68,7 @@ S 'test -c /dev/ttyUSB0' && pass "USB serial port" || fail "USB serial port"
 echo "--- kernel errors"; S 'journalctl -b -k -p 3 --no-pager -o cat | sort | uniq -c | head -40'
 echo "--- errors"; S 'journalctl -b -p 3 --no-pager | head -60'
 echo "--- s10 units"; S "journalctl -b -u 's10-*' -u 'beyond2lte-*' --no-pager -o short | tail -n 30"
+S 'lsusb; systemctl status --no-pager -n 5 beyond2lte-wifi-watchdog s10-bt-addr; systemctl list-jobs'
 if [ "$DE" = desktop ]; then
 	for i in $(seq 40); do S 'pgrep -u gdm gnome-shell' >/dev/null && break; sleep 15; done
 	S 'pgrep -u gdm gnome-shell' >/dev/null && pass "login screen (t=${SECONDS}s)" || fail "login screen"

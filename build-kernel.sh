@@ -62,6 +62,6 @@ rm -f "$S"/lib/modules/*/build "$S"/lib/modules/*/source
 make -C tools/s10-audio/alsa-ucm2 DESTDIR="$S" install
 install -D -m 755 tools/s10-audio/beyond2lte-audio-route "$S/usr/local/sbin/beyond2lte-audio-route"
 install -D -m 644 tools/s10-audio/beyond2lte-audio-route.service "$S/etc/systemd/system/beyond2lte-audio-route.service"
-install -D -m 644 tools/s10-wifi/90-beyond2lte-wifi.conf "$S/etc/NetworkManager/conf.d/90-beyond2lte-wifi.conf"
+DESTDIR="$S" sh tools/s10-wifi/install-beyond2lte-wifi-watchdog >/dev/null
 tar -C "$S" --zstd -cf "$OUT/kernel.tar.zst" .
 ls -l "$OUT/kernel.tar.zst" "$S/boot/s10"

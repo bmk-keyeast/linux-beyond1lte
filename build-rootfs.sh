@@ -117,7 +117,7 @@ for k in $(ls "$R/lib/modules"); do chroot "$R" depmod -a "$k"; done
 cp -a "$TOP/rootfs/." "$R/"; chown -R 0:0 "$R/etc" "$R/usr/local"
 chmod 755 "$R"/usr/local/sbin/*
 chroot "$R" systemctl enable s10-firstboot.service s10-bt-addr.service bluetooth.service \
-	s10-charge-limit.service beyond2lte-audio-route.service
+	s10-charge-limit.service beyond2lte-audio-route.service beyond2lte-wifi-watchdog.service
 
 umount "$R/dev" "$R/sys" "$R/proc"; trap - EXIT
 # the image is public: no identity of its own. sshd makes its keys on the first start
