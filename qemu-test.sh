@@ -29,11 +29,11 @@ until [ -b /dev/sda3 ]; do /bin/busybox sleep 0.2; done
 /bin/busybox mount -t ext4 -o rw /dev/sda3 /new && /bin/busybox umount /dev
 exec /bin/busybox switch_root /new /sbin/init
 I
-chmod +x ird/init; (cd ird; find . | cpio -qoH newc) > ird.cpio
+chmod +x ird/init; (cd ird; find . | cpio -o -H newc --quiet) > ird.cpio
 
 qemu-system-aarch64 -M virt,gic-version=3 -cpu cortex-a76 -accel tcg,thread=multi,tb-size=1024 -smp 4 -m 6G \
 	-kernel Image -initrd ird.cpio -append "console=tty0 loglevel=4 usbcore.autosuspend=-1 pstore.compress=none panic=10" \
-	-device bochs-display,xres=1280,yres=720 -device qemu-xhci,id=x,p2=8,p3=8 \
+	-device bochs-display,romfile=,xres=1280,yres=720 -device qemu-xhci,id=x,p2=8,p3=8 \
 	-drive if=none,id=d,file=disk,format=raw,cache=unsafe -device usb-storage,drive=d,bus=x.0 \
 	-netdev user,id=n,hostfwd=tcp:127.0.0.1:2222-:22 -device usb-net,netdev=n,bus=x.0 \
 	-device usb-kbd,bus=x.0 -device usb-tablet,bus=x.0 -chardev null,id=c -device usb-serial,chardev=c,bus=x.0 \
