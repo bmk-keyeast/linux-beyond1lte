@@ -14,7 +14,7 @@ jobs:
       - run: |
           sudo apt-get -qq update
           sudo apt-get -qq install -y --no-install-recommends android-sdk-libsparse-utils gdisk xz-utils qemu-system-arm qemu-efi-aarch64 ipxe-qemu busybox-static cpio zstd socat netpbm kmod >/dev/null
-          for i in $(seq 220); do gh run download 51596853703 -n "rootfs-${{ matrix.de }}-${{ matrix.kernel }}" 2>/dev/null && break; sleep 20; done; ls -l *.xz
+          for i in $(seq 220); do gh run download 51601688747 -n "rootfs-${{ matrix.de }}-${{ matrix.kernel }}" 2>/dev/null && break; sleep 20; done; ls -l *.xz
       - run: sudo -E bash login-test.sh s10plus-ubuntu-*.tar.md5.xz ${{ matrix.de }} ${{ matrix.kernel }}
       - if: always()
         run: sudo chown -R "$(id -u)" shots || true
