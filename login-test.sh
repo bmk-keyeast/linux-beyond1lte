@@ -18,14 +18,6 @@ dd if=raw of=disk bs=1M iflag=fullblock oflag=seek_bytes seek=$(($(start 3) * 51
 mount -o loop,offset=$(($(start 3) * 512)) disk mnt
 cp mnt/boot/s10/Image Image
 ssh-keygen -q -t ed25519 -N '' -f key; mkdir -p mnt/root/.ssh; cp key.pub mnt/root/.ssh/authorized_keys; chmod 700 mnt/root/.ssh
-if [ "$HOW" = click ]; then	# as build-rootfs.sh does
-	cat mnt/etc/gdm3/greeter.dconf-defaults | grep -v '^#' | grep .
-	printf '\n[org/gnome/desktop/a11y/applications]\nscreen-keyboard-enabled=true\n' >> mnt/etc/gdm3/greeter.dconf-defaults
-fi
-# the fixes under test, as build-rootfs.sh and build-kernel.sh install them
-cp -r rootfs/usr rootfs/etc mnt/; chmod 755 mnt/usr/local/sbin/*
-DESTDIR=$PWD/mnt sh wifi/install-beyond2lte-wifi-watchdog
-ln -sf /etc/systemd/system/beyond2lte-wifi-watchdog.service mnt/etc/systemd/system/multi-user.target.wants/
 umount mnt
 mkdir -p ird/bin ird/dev ird/proc ird/new; cp "$(command -v busybox)" ird/bin/busybox
 for m in mods/*; do case $m in *.zst) zstd -qd $m -o ird/$(basename $m .zst);; *.xz) xz -dc $m > ird/$(basename $m .xz);; *.gz) gzip -dc $m > ird/$(basename $m .gz);; *) cp $m ird/;; esac; done
@@ -63,6 +55,14 @@ if [ -z "$ready" ]; then
 fi
 pass "first boot copied the firmware and restarted, ssh over a USB LAN adapter (t=${SECONDS}s)"
 
+T=400 S 'systemctl is-system-running --wait' ; f=$(S 'systemctl --failed --no-legend --plain' | awk '{print $1}' | grep -v '^s10-bt-addr.service$')	# no Bluetooth controller here
+[ -z "$f" ] && pass "all units but the Bluetooth address (no controller in the VM)" || fail "failed units: $f"
+S 'uname -r' | grep -q -- "-$KERNEL\$" && pass "$KERNEL kernel" || fail "kernel"
+[ "$(S 'df --output=size -BG / | tail -1 | tr -dc 0-9')" -gt 400 ] && pass "root grown" || fail "root size"
+S 'ls /dev/ttyUSB0' >/dev/null && pass "USB serial" || fail "USB serial"
+[ "$(S 'systemctl is-active docker smbd nfs-kernel-server' | grep -c '^active')" = 3 ] && pass "docker, smbd, nfs" || fail "services"
+S 'journalctl -k -p 3 -b --no-pager | tail -n 15'
+if [ "$DE" = server ]; then S poweroff; sleep 15; kill $Q 2>/dev/null; exit $bad; fi
 S 'systemctl is-active gdm; pgrep -a gnome-shell; free -m | sed -n 2p'
 for i in $(seq 20); do S 'pgrep -u gdm gnome-shell' >/dev/null && break; sleep 6; done
 sleep 40; shot greeter
@@ -89,6 +89,8 @@ key $P; sleep 5; key ret; sleep 45; shot login
 for i in $(seq 12); do S 'pgrep -u ubuntu gnome-shell' >/dev/null && break; sleep 8; done
 S 'pgrep -u ubuntu gnome-shell' >/dev/null && pass "desktop session after the forced password change (t=${SECONDS}s)" || fail "desktop session"
 sleep 60; shot desktop; sleep 45; shot desktop2
+S 'journalctl -b --no-pager | grep pam_gnome_keyring.so' && fail 'keyring module' || pass 'keyring module loads'
+S 'pgrep -af check-new-release\|release-upgrader; grep ^Prompt /etc/update-manager/release-upgrades; pgrep -a gnome-keyring'
 S 'loginctl; chage -l ubuntu | head -2; top -bn1 | head -14; systemctl --failed --no-legend --plain'
 echo "--- gdm"; S 'journalctl -b -u gdm -t gdm-password] -t gdm-launch-environment] -t passwd -o short --no-pager | tail -n 25'
 echo "--- shell"; S 'journalctl -b -t gnome-shell -t gnome-session-binary -t org.gnome.Shell.desktop -p 5 -o short --no-pager | tail -n 30'
