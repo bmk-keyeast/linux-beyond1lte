@@ -56,8 +56,8 @@ st=; for i in $(seq 1 60); do
 	st=$(systemctl -M s10v is-system-running 2>/dev/null); case $st in running|degraded) break;; esac; sleep 2
 done
 ok "user space boots ($st)" "[ '$st' = running -o '$st' = degraded ]"
-# a container has no vendor partition and no LABEL=s10root to remount: those two fail here only
-fail=$(systemctl -M s10v --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | grep -vE '^(s10-firstboot|systemd-remount-fs)\.service$')
+# a container has no vendor partition, no LABEL=s10root to remount and no Bluetooth sockets: those three fail here only
+fail=$(systemctl -M s10v --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | grep -vE '^(s10-firstboot|s10-bt-addr|systemd-remount-fs)\.service$')
 ok "no unexpected failed units" "[ -z '$fail' ]"
 ok "sshd answers with fresh keys" "systemd-run -q -M s10v --pipe --wait sh -c 'systemctl start ssh; ssh-keyscan -T 5 127.0.0.1 | grep -q ed25519'"
 echo "--- failed units"; systemctl -M s10v --failed --no-legend --plain 2>&1 | head -20
