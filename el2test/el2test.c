@@ -16,7 +16,9 @@
  * so EL1 observes the marker if EL2 code execution really happened.
  *
  * Everything is printed with KERN_EMERG so the logs remain visible on the
- * phone screen with the stock U-Boot bootargs (loglevel=4).
+ * phone screen with the stock U-Boot bootargs (loglevel=4). The current stage
+ * and final result are also exported as "stage result" in /proc/el2test so
+ * the minimal initramfs can draw a live colour-bar / progress display.
  */
 
 #include <linux/gfp.h>
@@ -24,6 +26,8 @@
 #include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/mm.h>
+#include <linux/proc_fs.h>
+#include <linux/seq_file.h>
 #include <linux/smp.h>
 #include <linux/string.h>
 #include <linux/workqueue.h>
@@ -47,6 +51,24 @@
 #define EL2_PAGE_ATTR_RO_X		0x7c3ULL
 
 #define EL2_MAGIC			0x1337133713371337ULL
+
+/*
+ * Status exported through /proc/el2test as "stage result":
+ *   stage  0 = waiting for the delayed work to start
+ *          1 = start, 2 = memlist seeded, 3 = pre-handler cleared
+ *          4 = shellcode page ready, 5 = PTE/TLBI done, 6 = HVC returned
+ *          7 = done
+ *   result 0 = still running, 1 = PASS, -1 = FAIL
+ */
+static int el2_test_stage;
+static int el2_test_result;
+
+static int el2test_status_show(struct seq_file *m, void *v)
+{
+	seq_printf(m, "%d %d\n", READ_ONCE(el2_test_stage),
+		   READ_ONCE(el2_test_result));
+	return 0;
+}
 
 /*
  * Use the lower-EL AArch64 HVC immediate zero. We only depend on x0..x4;
@@ -92,6 +114,7 @@ static void el2_test_workfn(struct work_struct *work)
 	u64 pte, ret;
 
 	pr_emerg("EL2TEST: start on CPU%d\n", raw_smp_processor_id());
+	WRITE_ONCE(el2_test_stage, 1);
 
 	/*
 	 * memlist entry layout is 0x20 bytes. The app 30 dispatcher indexes it
@@ -109,15 +132,19 @@ static void el2_test_workfn(struct work_struct *work)
 	seed_entry(0x11112000, 1);
 	seed_entry(0x11113000, 1);
 	pr_emerg("EL2TEST: APP_INIT memlist seed sent (6 entries, cap should be 10)\n");
+	WRITE_ONCE(el2_test_stage, 2);
 
 	/* app 30 cmd 0 with command == 0 skips the pre-handler check. */
 	el2_write64(EL2_PREHANDLER, 0);
 	pr_emerg("EL2TEST: pre-handler slot 0x%llx cleared\n",
 		 (unsigned long long)EL2_PREHANDLER);
+	WRITE_ONCE(el2_test_stage, 3);
 
 	vaddr = __get_free_page(GFP_KERNEL | __GFP_ZERO);
 	if (!vaddr) {
 		pr_emerg("EL2TEST: FAIL could not allocate shellcode page\n");
+		WRITE_ONCE(el2_test_result, -1);
+		WRITE_ONCE(el2_test_stage, 4);
 		return;
 	}
 
@@ -128,6 +155,7 @@ static void el2_test_workfn(struct work_struct *work)
 	pte = ((u64)pa & 0x0000fffffffff000ULL) | EL2_PAGE_ATTR_RO_X;
 	pr_emerg("EL2TEST: shellcode page vaddr=%px pa=%pa pte=%016llx\n",
 		 (void *)vaddr, &pa, (unsigned long long)pte);
+	WRITE_ONCE(el2_test_stage, 4);
 
 	el2_write64(EL2_PTE_87180000, pte);
 
@@ -137,15 +165,21 @@ static void el2_test_workfn(struct work_struct *work)
 	el2_hvc(UH_APP30, 1, 0, 0, 0);
 	pr_emerg("EL2TEST: PTE installed, DSB and TLBI issued; jumping to 0x%llx\n",
 		 (unsigned long long)EL2_SHELL_VA);
+	WRITE_ONCE(el2_test_stage, 5);
 
 	/* cmd 8: dispatcher br x1 to the EL2 shellcode at 0x87180000. */
 	ret = el2_hvc(UH_APP30, 8, 0, 0, 0);
 	pr_emerg("EL2TEST: returned from EL2, x0=%016llx (expect %016llx)\n",
 		 (unsigned long long)ret, (unsigned long long)EL2_MAGIC);
-	if (ret == EL2_MAGIC)
+	WRITE_ONCE(el2_test_stage, 6);
+	if (ret == EL2_MAGIC) {
 		pr_emerg("EL2TEST: PASS EL2 code execution\n");
-	else
+		WRITE_ONCE(el2_test_result, 1);
+	} else {
 		pr_emerg("EL2TEST: FAIL marker mismatch\n");
+		WRITE_ONCE(el2_test_result, -1);
+	}
+	WRITE_ONCE(el2_test_stage, 7);
 
 	/* Put the reserved uH mapping back and drop our temporary mapping. */
 	el2_write64(EL2_PTE_87180000, EL2_PTE_87180000_ORIG);
@@ -159,6 +193,8 @@ static DECLARE_DELAYED_WORK(el2_test_work, el2_test_workfn);
 
 static int __init el2_test_init(void)
 {
+	proc_create_single("el2test", 0444, NULL, el2test_status_show);
+
 	/* Give simpledrm/fbcon and the initramfs console time to come up. */
 	schedule_delayed_work(&el2_test_work, msecs_to_jiffies(3000));
 	return 0;
