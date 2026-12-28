@@ -333,11 +333,11 @@ relocation 경로도 `x27 = kimage->arch.el2_vectors`가 0이 아니면 `HVC_SOF
 
 - `build-el2test.sh`가 테스트 커널/DTB에 더해 테스트 U-Boot(`boot.img`)와 vbmeta, 64 MiB ext4 페이로드(`cache.img` 또는 `recovery.img`)를 만들어 오딘 AP용 `odin/s10plus-el2test-cache.tar.md5`와 `odin/s10plus-el2test-recovery.tar.md5`를 생성한다.
 - 테스트 U-Boot 환경(`el2test/exynos-mobile.env`)은 `EL2 test (Odin image)` 메뉴를 추가한다. `cache` 파티션의 `/Image`+`/prev.dtb`를 먼저 읽고, 없으면 `recovery`를 시도한다. 일반 Ubuntu 메뉴와 체인은 그대로 둔다.
-- 테스트 부팅 인자: `console=tty0 loglevel=4 pstore.compress=none exynos9820_decon.disable=1`. `exynos9820_decon.disable=1`로 네이티브 DECON 대신 `simpledrm`이 U-Boot 프레임버퍼(`0xca000000`)를 유지하게 한다.
+- 테스트 부팅 인자: `console=tty0 loglevel=4 pstore.compress=none maxcpus=1 exynos9820_decon.disable=1`. `maxcpus=1`로 보조 CPU를 올리지 않고, 테스트 지연 작업도 `schedule_delayed_work_on(0, ...)`로 CPU0에 고정한다(커밋 `a0970aaf5`). `exynos9820_decon.disable=1`로 네이티브 DECON 대신 `simpledrm`이 U-Boot 프레임버퍼(`0xca000000`)를 유지하게 한다.
 - `el2test/el2test.c`가 `/proc/el2test`에 `stage result`를 노출하고, `/init`이 `/dev/fb0`에 8색 바, 7단계 진행 세그먼트, 하단 상태 띠(호박=대기/실행, 초록=PASS, 빨강=FAIL, 자홍=상태 없음)를 그린다.
 - 실기 테스트: 오딘 AP에 `s10plus-el2test-cache.tar.md5`를 플래시하고 재부팅 중 볼륨 아래 → U-Boot 메뉴 `EL2 test (Odin image)` 선택. `cache` 변형이 안 되면 `recovery` 변형 사용(기존 recovery/TWRP 덮어씀 주의).
-- 빌드 워크플로 실행: 52208029542 (성공, 11m2s). 아티팩트 `s10plus-el2test` 검증 완료:
-  - `odin/s10plus-el2test-cache.tar.md5` (36,085,876 bytes), `odin/s10plus-el2test-recovery.tar.md5` (36,085,879 bytes)
+- 빌드 워크플로 실행: 52215621657 (`maxcpus=1` + CPU0 고정, 성공). 아티팩트 `s10plus-el2test` 검증 완료:
+  - `odin/s10plus-el2test-cache.tar.md5` (36,085,876 bytes), `odin/s10plus-el2test-recovery.tar.md5` (36,085,879 bytes); SHA256 `f678292c...` / `b4697bc0...`
   - 각 tar은 `boot.img` (U-Boot, 962,576 bytes), `vbmeta.img`, 64 MiB ext4 sparse 페이로드(`cache.img`/`recovery.img`) 포함
   - `boot.img`에 `EL2 test (Odin image)`/`s10_el2_boot`/`exynos9820_decon.disable=1` 포함 확인, sparse 확장 시 ext4 magic `53ef` 및 EL2TEST 문자열 확인, SHA256SUMS 일치
 - 실기 테스트는 아직 미실행. 오딘 AP에 cache 변형 플래시 → 재부팅 중 볼륨 아래 → `EL2 test (Odin image)` 선택 → 초록 하단 띠/7개 초록 세그먼트와 `EL2TEST: PASS EL2 code execution` 확인 필요.
