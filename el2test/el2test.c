@@ -195,8 +195,12 @@ static int __init el2_test_init(void)
 {
 	proc_create_single("el2test", 0444, NULL, el2test_status_show);
 
-	/* Give simpledrm/fbcon and the initramfs console time to come up. */
-	schedule_delayed_work(&el2_test_work, msecs_to_jiffies(3000));
+	/*
+	 * The static uH context we use is the CPU0 context; keep the test work
+	 * on CPU0. The test bootargs also pass maxcpus=1, so no secondary CPU
+	 * is brought up by the mainline kernel at all.
+	 */
+	schedule_delayed_work_on(0, &el2_test_work, msecs_to_jiffies(3000));
 	return 0;
 }
 late_initcall(el2_test_init);

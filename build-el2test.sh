@@ -115,6 +115,7 @@ grep -q '^CONFIG_CMD_PSTORE=y' .output/.config
 make O=.output -j"$(nproc)"
 make -s O=.output u-boot-initial-env
 grep -q '^s10_el2_boot=' .output/u-boot-initial-env
+grep -q '^s10_el2_args=.*maxcpus=1' .output/u-boot-initial-env
 grep -q '^bootmenu_1=EL2 test' .output/u-boot-initial-env
 cp .output/u-boot.bin "$OUT/u-boot-el2test.bin"
 cp .output/u-boot-initial-env "$A/el2test-uboot-initial-env"

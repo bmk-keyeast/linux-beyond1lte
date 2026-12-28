@@ -55,10 +55,11 @@ sudo sh install-el2test.sh
 테스트 U-Boot는 테스트 커널에 다음 인자를 넘깁니다.
 
 ```text
-console=tty0 loglevel=4 pstore.compress=none exynos9820_decon.disable=1
+console=tty0 loglevel=4 pstore.compress=none maxcpus=1 exynos9820_decon.disable=1
 ```
 
-`exynos9820_decon.disable=1`은 네이티브 DECON 드라이버 대신 `simpledrm`이 U-Boot가 남긴 프레임버퍼(0xca000000)를 계속 쓰게 합니다. 최소 initramfs의 `/init`이 `/dev/fb0`에 직접 그립니다.
+- `maxcpus=1`: 메인라인 커널이 보조 CPU를 올리지 않게 해서 EL2 테스트가 CPU0에서만 실행되게 합니다. 테스트 모듈의 지연 작업도 `schedule_delayed_work_on(0, ...)`으로 CPU0에 고정돼 있습니다.
+- `exynos9820_decon.disable=1`: 네이티브 DECON 드라이버 대신 `simpledrm`이 U-Boot가 남긴 프레임버퍼(0xca000000)를 계속 쓰게 합니다. 최소 initramfs의 `/init`이 `/dev/fb0`에 직접 그립니다.
 
 화면 구성:
 
